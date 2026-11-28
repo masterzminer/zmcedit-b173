@@ -26,7 +26,6 @@ from pygame.locals import *
 from mceutils import *
 from depths import DepthOffset
 from renderer import *
-import pymclevel
 from glutils import *
 from glbackground import *
 from albow.dialogs import Dialog
@@ -34,6 +33,9 @@ from albow.root import Cancel
 import numpy as np
 from OpenGL import GLU
 from config import Keys
+
+from albow.controls import ButtonBase
+from albow.table_view import TableView, TableColumn
 
 from pymclevel.box import BoundingBox
 from pymclevel.material import materials

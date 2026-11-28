@@ -15,7 +15,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."""
 
 
 from .toolbasics import *
-from albow.dialogs import Dialog
+from albow.dialogs import Dialog, ask
 import numpy as np
 import mcplatform
 from config import LastDir

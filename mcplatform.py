@@ -31,7 +31,7 @@ import log
 
 enc = sys.getfilesystemencoding()
 
-from albow import request_new_filename, request_old_filename
+from albow.file_dialogs import request_new_filename, request_old_filename
 
 
 cmd_name = "Ctrl"

@@ -28,6 +28,9 @@ from pymclevel.infiniteworld import MCBetaLevel
 from pymclevel.items import items as mc_items
 from pymclevel import material
 
+from albow.dialogs import ask
+from albow.theme import root as theme_root
+
 from config import SelectToolSettings, ColorSettings
 import log
 
@@ -354,8 +357,7 @@ class SelectionTool(EditorTool):
     def updateSelectionColor(self):
 
         self.selectionColor = GetSelectionColor()
-        from albow import theme
-        theme.root.sel_color = tuple(int(x * 112) for x in self.selectionColor)
+        theme_root.sel_color = tuple(int(x * 112) for x in self.selectionColor)
 
     # --- Nudge functions ---
 

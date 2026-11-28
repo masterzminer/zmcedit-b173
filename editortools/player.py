@@ -25,6 +25,8 @@ from pymclevel.box import BoundingBox
 from config import SpawnToolSettings
 import log
 
+from albow.dialogs import ask
+from albow.table_view import TableView, TableColumn
 
 class PlayerMoveOperation(Operation):
     undoPos = None

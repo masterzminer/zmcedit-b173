@@ -2581,8 +2581,6 @@ class MCRenderer(object):
         if not self.render:
             return
 
-        chunksDrawn = 0
-
         with gl.glPushMatrix(GL.GL_MODELVIEW):
             dx, dy, dz = self.origin
             GL.glTranslate(dx, dy, dz)

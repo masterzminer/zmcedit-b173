@@ -53,10 +53,16 @@ from collections import defaultdict, deque
 from OpenGL import GL
 from OpenGL import GLU
 
-from albow import alert, ask, AttrRef, Button, Column, get_font, Grid, input_text, IntField, root, Row, TableColumn, TableView, TextField, TimeField, Widget
-from albow.controls import Label, SmallValueDisplay, ValueDisplay
-from albow.dialogs import Dialog, QuickDialog, wrapped_label
+from albow.controls import Label, SmallValueDisplay, ValueDisplay, Button, AttrRef
+from albow.dialogs import Dialog, QuickDialog, wrapped_label, input_text, alert, ask
 from albow.openglwidgets import GLOrtho, GLViewport
+from albow.root import get_root, top_widget
+from albow.layout import Column, Row, Grid
+from albow.fields import TextField, IntField, TimeField
+from albow.resource import get_font
+from albow.table_view import TableColumn, TableView
+from albow.widget import Widget
+
 from pygame import display, event, key, KMOD_ALT, KMOD_CTRL, KMOD_META, KMOD_SHIFT, mouse, MOUSEMOTION
 import pygame
 
@@ -541,7 +547,7 @@ class CameraViewport(GLViewport):
     startingMousePosition = None
 
     def mouseLookOn(self):
-        root.get_root().capture_mouse(self)
+        get_root().capture_mouse(self)
         self.focus_switch = None
         self.startingMousePosition = mouse.get_pos()
 
@@ -549,14 +555,14 @@ class CameraViewport(GLViewport):
             self.avoidMouseJumpBug = 2
 
     def mouseLookOff(self):
-        root.get_root().capture_mouse(None)
+        get_root().capture_mouse(None)
         if self.startingMousePosition:
             mouse.set_pos(*self.startingMousePosition)
         self.startingMousePosition = None
 
     @property
     def mouseMovesCamera(self):
-        return root.get_root().captured_widget is not None
+        return get_root().captured_widget is not None
 
     def toggleMouseLook(self):
         if not self.mouseMovesCamera:
@@ -1214,7 +1220,7 @@ class CameraViewport(GLViewport):
 
         if self.editor.level:
             self.updateBlockFaceUnderCursor()
-            root.get_root().update_tooltip()
+            get_root().update_tooltip()
 
             focusPair = self.blockFaceUnderCursor
             if focusPair is not None:
@@ -3073,7 +3079,7 @@ class LevelEditor(GLViewport):
         if None is self.controlPanel.parent:
             return
 
-        if self.mouseWasCaptured and root.top_widget == root.get_root():
+        if self.mouseWasCaptured and top_widget == get_root():
             self.mouseLookOn()
 
         self.controlPanel.set_parent(None)
@@ -3108,7 +3114,6 @@ class LevelEditor(GLViewport):
         infoPanel.topleft = self.viewportContainer.topleft
         self.add(infoPanel)
         infoPanel.click_outside_response = -1
-        # infoPanel.present()
 
     def handleMemoryError(self):
         if Settings.view_distance.v <= 2:

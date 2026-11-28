@@ -2,6 +2,8 @@ go through and remove all the unnecessary imports
 
 remove all * imports
 
+fix chunks not properly obeying render distance? Or unloading unnecessarily?
+
 Probably change the install scripts to be python scripts so it's one command to build regardless of os
 
 make release 1.0

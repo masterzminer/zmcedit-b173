@@ -19,8 +19,6 @@ Exception catching, some basic box drawing, texture pack loading, oddball UI ele
 """
 
 
-from albow.controls import ValueDisplay
-from albow import alert, Button, Column, Label, root, Row, ValueButton, Widget
 from io import BytesIO
 from datetime import datetime
 import numpy as np
@@ -28,12 +26,19 @@ from OpenGL import GL
 from pygame import display
 from PIL import Image
 import directories
-from albow import FloatField, IntField, TextField
 from mcplatform import os_ops, askSaveFolder
 from config import LastDir, Settings
-from albow.controls import ControlRef
 import log
 import functools
+
+from albow.controls import ValueDisplay, ValueButton, AttrRef
+from albow.layout import Column, Row
+from albow.dialogs import alert, Label
+from albow.widget import Widget
+from albow.controls import ControlRef, Button, CheckBox
+from albow.fields import FloatField, IntField, TextField
+from albow.root import Cancel
+from albow.menu import Menu
 
 from pymclevel.faces import Face
 
@@ -42,7 +47,7 @@ def alertException(func):
     def _alertException(*args, **kw):
         try:
             return func(*args, **kw)
-        except root.Cancel:
+        except Cancel:
             alert("Canceled.")
         except Exception as e:
             log.error(f"Error during {func}")
@@ -419,10 +424,6 @@ class HotkeyColumn(Widget):
         commandRow = Row(row_list)
         self.add(commandRow)
         self.shrink_wrap()
-
-
-from albow import CheckBox, AttrRef, Menu
-
 
 class MenuButton(Button):
     def __init__(self, title, choices, **kw):

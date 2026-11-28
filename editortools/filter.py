@@ -18,6 +18,9 @@ import os
 from .toolbasics import *
 from albow.dialogs import wrapped_label
 from albow import *
+from albow.tab_panel import TabPanel
+from albow.table_view import TableView, TableColumn
+
 import importlib
 from pathlib import Path
 from config import LastDir, Settings, LastFilter, HiddenFilters, save_config
