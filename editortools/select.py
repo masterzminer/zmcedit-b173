@@ -23,6 +23,10 @@ from pygame import mouse
 
 from pymclevel.box import BoundingBox, FloatBox
 from pymclevel.material import materials
+from pymclevel.mclevelbase import ChunkNotPresent
+from pymclevel.infiniteworld import MCBetaLevel
+from pymclevel.items import items as mc_items
+from pymclevel import material
 
 from config import SelectToolSettings, ColorSettings
 import log
@@ -310,7 +314,7 @@ class SelectionTool(EditorTool):
                     if len(d):
                         items = sorted((v, k) for (k, v) in d.items())
                         try:
-                            top = pymclevel.items.items.findItem(items[0][1]).name
+                            top = mc_items.findItem(items[0][1]).name
                         except Exception as e:
                             top = repr(e)
                         return "{0} contains {len} items. (Mostly {top}) \n\nDouble-click to edit {0}.".format(containerID, len=len(d), top=top)

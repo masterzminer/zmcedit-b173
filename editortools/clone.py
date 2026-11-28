@@ -12,12 +12,16 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."""
 
-
+import os
 
 from .toolbasics import *
 from .select import SelectionOperation
 
 from pymclevel.box import BoundingBox
+from pymclevel.infiniteworld import MCBetaLevel
+from pymclevel.schematic import MCSchematic
+from pymclevel.mclevel import fromFile
+
 from config import LastDir, Keys, CloneToolSettings
 import log
 import operator

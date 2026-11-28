@@ -2,32 +2,6 @@ ALBOW - A Little Bit of Widgetry for PyGame
 
 Updated and ported for python 3 by masterzminer for the purpose of porting a modern version of MC Edit
 
--------------------------------------------
-
-Version 1.1
-
-This is a rather basic, no-frills widget set for creating a GUI using
-PyGame. It has been developed over the course of my last three
-PyWeek competition entries.
-
-Contents
---------
-
-albow       Package containing the Python modules. Put it
-            on your PYTHONPATH or in the top level directory
-            of your PyGame application.
-            
-demo.py     A demonstration of most of Albow's functionality.
-            Run it using
-            
-                 pythonw albow.py
-
-doc         Documentation in html format. Start with index.html.
-
-Resources   Some resources used by demo.py. Also contains some
-            default fonts (Vera.ttf and VeraBd.ttf) that you can
-            use in your applications if you wish.
-
 License
 -------
 

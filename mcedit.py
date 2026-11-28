@@ -107,8 +107,8 @@ class FileOpener(albow.Widget):
         for world in self.mcedit.recentWorlds():
             shortname = os.path.basename(world)
             try:
-                if pymclevel.MCBetaLevel.isLevel(world):
-                    lev = pymclevel.MCBetaLevel(world)
+                if MCBetaLevel.isLevel(world):
+                    lev = MCBetaLevel(world)
                     shortname = lev.LevelName
                     if lev.LevelName != lev.displayName:
                         shortname = "{0} ({1})".format(lev.LevelName, lev.displayName)
@@ -576,7 +576,7 @@ class GraphicsPanel(Panel):
         self.shrink_wrap()
 
     def _reloadTextures(self, pack):
-        if hasattr(pymclevel.materials, "terrainTexture"):
+        if hasattr(materials, "terrainTexture"):
             self.mcedit.displayContext.loadTextures()
 
 class OptionsPanel(Dialog):

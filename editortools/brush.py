@@ -29,6 +29,11 @@ from pathlib import Path
 
 from pymclevel.box import BoundingBox
 from pymclevel.schematic import MCSchematic
+from pymclevel.infiniteworld import MCBetaLevel
+from pymclevel.faces import faceDirections
+from pymclevel.level import extractHeights, MCLevel
+from pymclevel.mclevel import fromFile
+from pymclevel.mclevelbase import exhaust
 
 class BrushMode(object):
     def dirtyBoxForPointAndOptions(self, point):
@@ -1155,7 +1160,7 @@ class BrushTool(CloneTool):
                 if (cx, cz) in self.chunkCache:
                     return self.chunkCache[cx, cz]
 
-                class FakeBrushChunk(pymclevel.level.FakeChunk):
+                class FakeBrushChunk(FakeChunk):
                     def compress(self):
                         del self.world.chunkCache[self.chunkPosition]
                     Entities = []

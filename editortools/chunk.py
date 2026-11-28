@@ -22,6 +22,8 @@ from config import LastDir
 import log
 
 from pymclevel.box import BoundingBox
+from pymclevel.infiniteworld import ChunkedLevelMixin
+from pymclevel.mclevelbase import ChunkNotPresent
 
 
 class ChunkToolPanel(Panel):

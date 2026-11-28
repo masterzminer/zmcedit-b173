@@ -57,12 +57,14 @@ class Frustum(object):
         frustcullaccel C extension module)
         """
 
+        # TODO test this logical_not
         distances = sum(self.planes[np.newaxis, :, :] * points[:, np.newaxis, :], -1)
         return ~any(distances < -radius, -1)
 
     def visible1(self, point, radius):
 
         distance = sum(self.planes * point, -1)
+        # TODO test this logical_not
         vis = ~any(distance < -radius)
 
         return vis

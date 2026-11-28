@@ -1,5 +1,8 @@
 
-from pymclevel.material import materials, faceDirections, FaceYIncreasing
+
+from pymclevel.material import materials
+from pymclevel.faces import faceDirections, Face
+
 from collections import deque
 import datetime
 import numpy as np
@@ -38,7 +41,7 @@ def perform(level, box, options):
 
             for (x, y, z) in coords:
                 for _dir, offsets in faceDirections:
-                    if _dir == FaceYIncreasing:
+                    if _dir == Face.YIncreasing:
                         continue
 
                     dx, dy, dz = offsets

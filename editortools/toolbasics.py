@@ -37,6 +37,8 @@ from config import Keys
 
 from pymclevel.box import BoundingBox
 from pymclevel.material import materials
+from pymclevel.schematic import MCSchematic
+
 import log
 
 class NudgeButton(GLBackground):

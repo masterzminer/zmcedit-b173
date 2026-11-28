@@ -12,10 +12,12 @@ import struct
 import sys
 from datetime import datetime
 import itertools
+
 from pymclevel.box import BoundingBox
 from pymclevel import nbt
 from pymclevel import blockrotation
 from pymclevel.material import materials
+from pymclevel.faces import Face
 
 import traceback
 import log
@@ -1448,10 +1450,10 @@ class ChunkedLevelMixin(object):
                         log.error("Chunk error during relight, chunk skipped: ", e)
                         continue
 
-                    for dir, dx, dz in ((FaceXDecreasing, -1, 0),
-                                          (FaceXIncreasing, 1, 0),
-                                          (FaceZDecreasing, 0, -1),
-                                          (FaceZIncreasing, 0, 1)):
+                    for dir, dx, dz in ((Face.XDecreasing, -1, 0),
+                                          (Face.XIncreasing, 1, 0),
+                                          (Face.ZDecreasing, 0, -1),
+                                          (Face.ZIncreasing, 0, 1)):
                         try:
                             neighboringChunks[dir] = self.getChunk(cx + dx, cz + dz)
                         except (ChunkNotPresent, ChunkMalformed):
@@ -1463,7 +1465,7 @@ class ChunkedLevelMixin(object):
     
                     ### Spread light toward -X
                     
-                    nc = neighboringChunks[FaceXDecreasing]
+                    nc = neighboringChunks[Face.XDecreasing]
                     ncLight = getattr(nc, light)
                     oldLeftEdge[:] = ncLight[15:16, :, 0:self.Height] #save the old left edge 
                     
@@ -1480,7 +1482,7 @@ class ChunkedLevelMixin(object):
                     np.maximum(chunkLight[0:15, :, 0:self.Height], new_light, chunkLight[0:15, :, 0:self.Height])
     
                     #right edge
-                    nc = neighboringChunks[FaceXIncreasing]
+                    nc = neighboringChunks[Face.XIncreasing]
                     ncLight = getattr(nc, light)
 
                     new_light = ncLight[0:1, :, :self.Height] - chunkLa[15:16, :, 0:self.Height]
@@ -1491,7 +1493,7 @@ class ChunkedLevelMixin(object):
                     ### Spread light toward +X
                     
                     #right edge
-                    nc = neighboringChunks[FaceXIncreasing]
+                    nc = neighboringChunks[Face.XIncreasing]
                     ncLight = getattr(nc, light)
 
                     new_light = (chunkLight[15:16, :, 0:self.Height] - la[nc.Blocks[0:1, :, 0:self.Height]])
@@ -1506,7 +1508,7 @@ class ChunkedLevelMixin(object):
                     np.maximum(chunkLight[1:16, :, 0:self.Height], new_light, chunkLight[1:16, :, 0:self.Height])
     
                     #left edge
-                    nc = neighboringChunks[FaceXDecreasing]
+                    nc = neighboringChunks[Face.XDecreasing]
                     ncLight = getattr(nc, light)
 
                     new_light = ncLight[15:16, :, :self.Height] - chunkLa[0:1, :, 0:self.Height]
@@ -1525,7 +1527,7 @@ class ChunkedLevelMixin(object):
                     ### Spread light toward -Z
                     
                     #bottom edge
-                    nc = neighboringChunks[FaceZDecreasing]
+                    nc = neighboringChunks[Face.ZDecreasing]
                     ncLight = getattr(nc, light)
                     oldBottomEdge[:] = ncLight[:, 15:16, :self.Height] # save the old bottom edge
     
@@ -1541,7 +1543,7 @@ class ChunkedLevelMixin(object):
                     np.maximum(chunkLight[:, 0:15, :self.Height], new_light, chunkLight[:, 0:15, :self.Height])
     
                     #top edge
-                    nc = neighboringChunks[FaceZIncreasing]
+                    nc = neighboringChunks[Face.ZIncreasing]
                     ncLight = getattr(nc, light)
 
                     new_light = ncLight[:, 0:1, :self.Height] - chunkLa[:, 15:16, 0:self.Height]
@@ -1552,7 +1554,7 @@ class ChunkedLevelMixin(object):
                     ### Spread light toward +Z
                     
                     #top edge  
-                    nc = neighboringChunks[FaceZIncreasing]
+                    nc = neighboringChunks[Face.ZIncreasing]
     
                     ncLight = getattr(nc, light)
 
@@ -1568,7 +1570,7 @@ class ChunkedLevelMixin(object):
                     np.maximum(chunkLight[:, 1:16, :self.Height], new_light, chunkLight[:, 1:16, :self.Height])
     
                     #bottom edge
-                    nc = neighboringChunks[FaceZDecreasing]
+                    nc = neighboringChunks[Face.ZDecreasing]
                     ncLight = getattr(nc, light)
 
                     new_light = ncLight[:, 15:16, :self.Height] - chunkLa[:, 0:1, 0:self.Height]

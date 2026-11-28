@@ -13,6 +13,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."""
 
 import re
+import os
 
 from .toolbasics import *
 from albow.dialogs import wrapped_label
@@ -25,6 +26,7 @@ from pymclevel.box import BoundingBox
 import arguments
 import log
 import mcplatform
+from pymclevel import material
 
 DEFAULT_FILTER_SEARCH_TEXT = "RandomBlocks_py"
 

@@ -40,11 +40,9 @@ import platform
 import functools
 import itertools
 import mcplatform
-import pymclevel
 import renderer
 import traceback
 from typing import Literal
-from pymclevel.schematic import MCSchematic
 import arguments
 
 from math import isnan
@@ -78,15 +76,19 @@ from editortools.chunk import ChunkTool
 from glbackground import GLBackground, Panel
 from glutils import gl, Texture
 from mcplatform import askSaveFile
-from pymclevel.infiniteworld import alphanum_key
 from renderer import MCRenderer, Layer
 
+from pymclevel.infiniteworld import alphanum_key, MCBetaLevel, ChunkedLevelMixin
+from pymclevel.schematic import MCSchematic
 from pymclevel.box import BoundingBox
-from pymclevel.entity import Entity
+from pymclevel.entity import Entity, TileEntity
 from pymclevel.level import MCLevel
-from pymclevel.infiniteworld import MCBetaLevel
 from pymclevel.material import materials
-import pymclevel.mclevel as mclevel
+from pymclevel.mclevel import fromFile
+from pymclevel.mclevelbase import ChunkNotPresent, PlayerNotFound
+from pymclevel.faces import faceDirections
+from pymclevel.nbt import TAG_String, TAG_Int, TAG_Short, TAG_Byte, TAG_Compound
+from pymclevel.items import ItemNotFound, items as mc_items
 import log
 
 from pathlib import Path
@@ -487,20 +489,20 @@ class CameraViewport(GLViewport):
 
         try:
             block = self.editor.level.blockAt(*intProjectedPoint)
-        except pymclevel.ChunkNotPresent:
+        except ChunkNotPresent:
             return intProjectedPoint, d
 
         if block == materials.SnowLayer.ID:
             potentialOffsets.append((0, 1, 0))
         else:
             # discard any faces that aren't likely to be exposed
-            for face, offsets in pymclevel.faceDirections:
+            for face, offsets in faceDirections:
                 point = list(map(lambda a, b: a + b, intProjectedPoint, offsets))
                 try:
                     neighborBlock = self.editor.level.blockAt(*point)
                     if block != neighborBlock:
                         potentialOffsets.append(offsets)
-                except pymclevel.ChunkNotPresent:
+                except ChunkNotPresent:
                     pass
 
         # check each component of the face vector to see if that face is exposed
@@ -570,13 +572,13 @@ class CameraViewport(GLViewport):
 
         tileEntity = self.editor.level.tileEntityAt(*point)
         if not tileEntity:
-            tileEntity = pymclevel.TAG_Compound()
-            tileEntity["id"] = pymclevel.TAG_String("MobSpawner")
-            tileEntity["x"] = pymclevel.TAG_Int(point[0])
-            tileEntity["y"] = pymclevel.TAG_Int(point[1])
-            tileEntity["z"] = pymclevel.TAG_Int(point[2])
-            tileEntity["Delay"] = pymclevel.TAG_Short(120)
-            tileEntity["EntityId"] = pymclevel.TAG_String(mobs[0])
+            tileEntity = TAG_Compound()
+            tileEntity["id"] = TAG_String("MobSpawner")
+            tileEntity["x"] = TAG_Int(point[0])
+            tileEntity["y"] = TAG_Int(point[1])
+            tileEntity["z"] = TAG_Int(point[2])
+            tileEntity["Delay"] = TAG_Short(120)
+            tileEntity["EntityId"] = TAG_String(mobs[0])
 
         self.editor.level.addTileEntity(tileEntity)
         self.editor.addUnsavedEdit()
@@ -627,7 +629,7 @@ class CameraViewport(GLViewport):
         panel.shrink_wrap()
         panel.present()
 
-        tileEntity["EntityId"] = pymclevel.TAG_String(selectedMob())
+        tileEntity["EntityId"] = TAG_String(selectedMob())
 
     @mceutils.alertException
     def editSign(self, point):
@@ -637,13 +639,13 @@ class CameraViewport(GLViewport):
         line_keys = ["Text" + str(i) for i in range(1, 5)]
 
         if not tileEntity:
-            tileEntity = pymclevel.TAG_Compound()
-            tileEntity["id"] = pymclevel.TAG_String("Sign")
-            tileEntity["x"] = pymclevel.TAG_Int(point[0])
-            tileEntity["y"] = pymclevel.TAG_Int(point[1])
-            tileEntity["z"] = pymclevel.TAG_Int(point[2])
+            tileEntity = TAG_Compound()
+            tileEntity["id"] = TAG_String("Sign")
+            tileEntity["x"] = TAG_Int(point[0])
+            tileEntity["y"] = TAG_Int(point[1])
+            tileEntity["z"] = TAG_Int(point[2])
             for l in line_keys:
-                tileEntity[l] = pymclevel.TAG_String("")
+                tileEntity[l] = TAG_String("")
 
         self.editor.level.addTileEntity(tileEntity)
 
@@ -694,8 +696,8 @@ class CameraViewport(GLViewport):
     def editContainer(self, point, containerID):
         tileEntityTag = self.editor.level.tileEntityAt(*point)
         if tileEntityTag is None:
-            tileEntityTag = pymclevel.TileEntity.Create(containerID)
-            pymclevel.TileEntity.setpos(tileEntityTag, point)
+            tileEntityTag = TileEntity.Create(containerID)
+            TileEntity.setpos(tileEntityTag, point)
             self.editor.level.addTileEntity(tileEntityTag)
 
         if tileEntityTag["id"].value != containerID:
@@ -723,10 +725,10 @@ class CameraViewport(GLViewport):
             id = itemProp("id")
             Damage = itemProp("Damage")
             Count = itemProp("Count")
-            itemLimit = pymclevel.TileEntity.maxItems.get(containerID, 255)
+            itemLimit = TileEntity.maxItems.get(containerID, 255)
 
         def slotFormat(slot):
-            slotNames = pymclevel.TileEntity.slotNames.get(containerID)
+            slotNames = TileEntity.slotNames.get(containerID)
             if slotNames:
                 return slotNames.get(slot, slot)
             return slot
@@ -743,8 +745,8 @@ class CameraViewport(GLViewport):
 
         def itemName(id, damage):
             try:
-                return pymclevel.items.items.findItem(id, damage).name
-            except pymclevel.items.ItemNotFound:
+                return mc_items.findItem(id, damage).name
+            except ItemNotFound:
                 return "Unknown Item"
 
         def getRowData(i):
@@ -763,7 +765,6 @@ class CameraViewport(GLViewport):
         chestItemTable.click_row = selectTableRow
 
         fieldRow = (
-            # mceutils.IntInputRow("Slot: ", ref=AttrRef(chestWidget, 'Slot'), min= -128, max=127),
             mceutils.IntInputRow("ID: ", ref=AttrRef(chestWidget, 'id'), min=0, max=32767),
             mceutils.IntInputRow("DMG: ", ref=AttrRef(chestWidget, 'Damage'), min=-32768, max=32767),
             mceutils.IntInputRow("Count: ", ref=AttrRef(chestWidget, 'Count'), min=-128, max=127),
@@ -863,11 +864,11 @@ class CameraViewport(GLViewport):
                     slot += 1
             if slot >= chestWidget.itemLimit:
                 return
-            item = pymclevel.TAG_Compound()
-            item["id"] = pymclevel.TAG_Short(0)
-            item["Damage"] = pymclevel.TAG_Short(0)
-            item["Slot"] = pymclevel.TAG_Byte(slot)
-            item["Count"] = pymclevel.TAG_Byte(0)
+            item = TAG_Compound()
+            item["id"] = TAG_Short(0)
+            item["Damage"] = TAG_Short(0)
+            item["Slot"] = TAG_Byte(slot)
+            item["Count"] = TAG_Byte(0)
             tileEntityTag['Items'].append(item)
 
         addItemButton = Button("Add Item", action=addItem, enable=addEnable)
@@ -890,7 +891,7 @@ class CameraViewport(GLViewport):
 
             def undo(self):
                 level.addTileEntity(backupEntityTag)
-                return BoundingBox(pymclevel.TileEntity.pos(tileEntityTag), (1, 1, 1))
+                return BoundingBox(TileEntity.pos(tileEntityTag), (1, 1, 1))
 
         if chestWidget.dirty:
             op = ChestEditOperation()
@@ -928,9 +929,9 @@ class CameraViewport(GLViewport):
                     block = self.editor.level.blockAt(*point)
                     if distance2(point, self.cameraPosition) > 4:
                         blockEditors = {
-                            pymclevel.materials.MonsterSpawner.ID: self.editMonsterSpawner,
-                            pymclevel.materials.Sign.ID: self.editSign,
-                            pymclevel.materials.WallSign.ID: self.editSign,
+                            materials.MonsterSpawner.ID: self.editMonsterSpawner,
+                            materials.Sign.ID: self.editSign,
+                            materials.WallSign.ID: self.editSign,
                         }
                         edit = blockEditors.get(block)
                         if edit:
@@ -943,7 +944,7 @@ class CameraViewport(GLViewport):
                                 if te and "Items" in te and "id" in te:
                                     self.editor.endSelection()
                                     self.editContainer(point, te["id"].value)
-                            except pymclevel.ChunkNotPresent:
+                            except ChunkNotPresent:
                                 pass
 
     def leftClickUp(self, evt):
@@ -1578,7 +1579,7 @@ class LevelEditor(GLViewport):
             deleteButton = Button("Delete", action=lambda: (self.deleteCopiedSchematic(sch)))
             saveButton = Button("Save", action=lambda: (self.exportSchematic(sch)))
             sizeLabel = Label("{0} x {1} x {2}".format(sch.Length, sch.Width, sch.Height))
-            if isinstance(sch, pymclevel.MCSchematic):
+            if isinstance(sch, MCSchematic):
                 sch.compress()
                 length = len(sch.compressedTag)
             else:
@@ -1622,7 +1623,7 @@ class LevelEditor(GLViewport):
 
                 for ent in chunk.getEntitiesInBox(box):
                     if ent["id"].value == "Item":
-                        v = pymclevel.items.items.findItem(ent["Item"]["id"].value,
+                        v = mc_items.findItem(ent["Item"]["id"].value,
                                                  ent["Item"]["Damage"].value).name
                     else:
                         v = ent["id"].value
@@ -1864,7 +1865,7 @@ class LevelEditor(GLViewport):
 
         self.freezeStatus("Loading " + filename)
         try:
-            level = mclevel.fromFile(filename)
+            level = fromFile(filename)
         except Exception as e:
             log.error(f"Wasn't able to open a file (file => {filename})")
             alert("I don't know how to open {0}:\n\n{1!r}".format(filename, e))
@@ -1904,7 +1905,7 @@ class LevelEditor(GLViewport):
             if p_dim and p_dim in level.dimensions:
                 level = level.dimensions[p_dim]
 
-        except (KeyError, pymclevel.PlayerNotFound):  # TagNotFound
+        except (KeyError, PlayerNotFound):  # TagNotFound
             # player tag not found, maybe
             try:
                 self.currentViewport.cameraPosition = level.playerSpawnPosition()
@@ -2002,7 +2003,7 @@ class LevelEditor(GLViewport):
     def saveFile(self):
         with mceutils.setWindowCaption("SAVING - "):
             # Relight chunks
-            if isinstance(self.level, pymclevel.ChunkedLevelMixin):
+            if isinstance(self.level, ChunkedLevelMixin):
                 level = self.level
                 if level.parentWorld:
                     level = level.parentWorld
@@ -2591,7 +2592,7 @@ class LevelEditor(GLViewport):
             items = []
 
             t = functools.partial(isinstance, self.level)
-            if t(pymclevel.MCSchematic):
+            if t(MCSchematic):
                 levelFormat = "MCEdit Schematic"
             else:
                 levelFormat = "Unknown"
@@ -2744,7 +2745,7 @@ class LevelEditor(GLViewport):
 
         self.freezeStatus("Creating world...")
         try:
-            new_level = pymclevel.MCBetaLevel(filename=filename, create=True, random_seed=seed)
+            new_level = MCBetaLevel(filename=filename, create=True, random_seed=seed)
 
             if generatorPanel.generatorChoice.selectedChoice == "Flatland":
                 y = generatorPanel.chunkHeight
@@ -2919,7 +2920,7 @@ class LevelEditor(GLViewport):
                 dl=len(glutils.DisplayList.allLists), dl_count=glutils.gl.listCount,
                 t=len(glutils.Texture.allTextures), g=len(gc.garbage))
 
-            if isinstance(self.level, pymclevel.MCBetaLevel):
+            if isinstance(self.level, MCBetaLevel):
                 self.debugString += "Loa: {0}, Dec: {1}, ".format(len(self.level.loadedChunkQueue), len(self.level.decompressedChunkQueue))
 
             if self.renderer:
@@ -2970,7 +2971,7 @@ class LevelEditor(GLViewport):
         try:
             if self.debug:
 
-                if isinstance(self.level, pymclevel.ChunkedLevelMixin):
+                if isinstance(self.level, ChunkedLevelMixin):
                     sl = self.level.skylightAt(*blockPosition)
                     bl = self.level.blockLightAt(*blockPosition)
                     bdata = self.level.blockDataAt(*blockPosition)

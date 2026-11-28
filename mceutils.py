@@ -20,14 +20,12 @@ Exception catching, some basic box drawing, texture pack loading, oddball UI ele
 
 
 from albow.controls import ValueDisplay
-from albow import alert, ask, Button, Column, Label, root, Row, ValueButton, Widget
+from albow import alert, Button, Column, Label, root, Row, ValueButton, Widget
 from io import BytesIO
 from datetime import datetime
 import numpy as np
 from OpenGL import GL
 from pygame import display
-import pymclevel
-import traceback
 from PIL import Image
 import directories
 from albow import FloatField, IntField, TextField
@@ -36,6 +34,8 @@ from config import LastDir, Settings
 from albow.controls import ControlRef
 import log
 import functools
+
+from pymclevel.faces import Face
 
 
 def alertException(func):
@@ -55,7 +55,7 @@ def drawFace(box, face, type=GL.GL_QUADS):
     x, y, z, = box.origin
     x2, y2, z2 = box.maximum
 
-    if face == pymclevel.faces.FaceXDecreasing:
+    if face == Face.XDecreasing:
 
         faceVertices = np.array(
             (x, y2, z2,
@@ -64,7 +64,7 @@ def drawFace(box, face, type=GL.GL_QUADS):
             x, y, z2,
             ), dtype='f4')
 
-    elif face == pymclevel.faces.FaceXIncreasing:
+    elif face == Face.XIncreasing:
 
         faceVertices = np.array(
             (x2, y, z2,
@@ -73,7 +73,7 @@ def drawFace(box, face, type=GL.GL_QUADS):
             x2, y2, z2,
             ), dtype='f4')
 
-    elif face == pymclevel.faces.FaceYDecreasing:
+    elif face == Face.YDecreasing:
         faceVertices = np.array(
             (x2, y, z2,
             x, y, z2,
@@ -81,7 +81,7 @@ def drawFace(box, face, type=GL.GL_QUADS):
             x2, y, z,
             ), dtype='f4')
 
-    elif face == pymclevel.faces.FaceYIncreasing:
+    elif face == Face.YIncreasing:
         faceVertices = np.array(
             (x2, y2, z,
             x, y2, z,
@@ -89,7 +89,7 @@ def drawFace(box, face, type=GL.GL_QUADS):
             x2, y2, z2,
             ), dtype='f4')
 
-    elif face == pymclevel.faces.FaceZDecreasing:
+    elif face == Face.ZDecreasing:
         faceVertices = np.array(
             (x, y, z,
             x, y2, z,
@@ -97,7 +97,7 @@ def drawFace(box, face, type=GL.GL_QUADS):
             x2, y, z,
             ), dtype='f4')
 
-    elif face == pymclevel.faces.FaceZIncreasing:
+    elif face == Face.ZIncreasing:
         faceVertices = np.array(
             (x2, y, z2,
             x2, y2, z2,
