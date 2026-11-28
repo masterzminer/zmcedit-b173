@@ -38,7 +38,6 @@ import release
 import mceutils
 import platform
 import functools
-import editortools
 import itertools
 import mcplatform
 import pymclevel
@@ -66,6 +65,16 @@ import pygame
 from depths import DepthOffset
 from editortools.chunk import GeneratorPanel
 from editortools.toolbasics import Operation, EditorTool
+from editortools.select import SelectionTool
+from editortools.brush import BrushTool
+from editortools.clone import CloneTool
+from editortools.fill import FillTool
+from editortools.filter import FilterTool
+from editortools.clone import ConstructionTool
+from editortools.player import PlayerPositionTool
+from editortools.player import PlayerSpawnPositionTool
+from editortools.chunk import ChunkTool
+
 from glbackground import GLBackground, Panel
 from glutils import gl, Texture
 from mcplatform import askSaveFile
@@ -1728,16 +1737,17 @@ class LevelEditor(GLViewport):
     toolbar = None
 
     def reloadToolbar(self):
-        self.toolbar = EditorToolbar(self, tools=[editortools.SelectionTool(self),
-                      editortools.BrushTool(self),
-                      editortools.CloneTool(self),
-                      editortools.FillTool(self),
-                      editortools.FilterTool(self),
-                      editortools.ConstructionTool(self),
-                      editortools.PlayerPositionTool(self),
-                      editortools.PlayerSpawnPositionTool(self),
-                      editortools.ChunkTool(self),
-                      ])
+        self.toolbar = EditorToolbar(self, tools=[
+            SelectionTool(self),
+            BrushTool(self),
+            CloneTool(self),
+            FillTool(self),
+            FilterTool(self),
+            ConstructionTool(self),
+            PlayerPositionTool(self),
+            PlayerSpawnPositionTool(self),
+            ChunkTool(self),
+        ])
 
         self.toolbar.anchor = 'bwh'
         self.add(self.toolbar)
