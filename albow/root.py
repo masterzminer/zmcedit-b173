@@ -277,14 +277,18 @@ class RootWidget(Widget):
         except Exception as e:
             log.error("Unexpected error")
 
-            ignore = "Ignore"
+            ignore = "Ignore Once"
+            always_ignore = "Always Ignore"
             save_close = "Save and Close"
             no_save = "Close Without Saving"
             open_logs = "Open Logs"
 
-            choice = None
+            if Settings.ignore_error_warnings.v:
+                choice = ignore
+            else:
+                choice = None
             while choice != ignore:
-                choice = ask(f"An unexpected error has occurred:\n\n{e}\n\nFor more detailed information, see logs at:\n{directories.LOG_FILE}\n", [ignore, save_close, no_save, open_logs], default=0, cancel=0)
+                choice = ask(f"An unexpected error has occurred:\n\n{e}\n\nFor more detailed information, see logs at:\n{directories.LOG_FILE}\n", [ignore, always_ignore, save_close, no_save, open_logs], default=0, cancel=0)
                 if choice == save_close:
                     raise SaveAndExitException()
                 elif choice == no_save:
@@ -292,6 +296,9 @@ class RootWidget(Widget):
                 elif choice == open_logs:
                     import mcplatform
                     mcplatform.platform_open(directories.LOG_FILE)
+                elif choice == always_ignore:
+                    choice = ignore
+                    Settings.ignore_error_warnings.set(True)
         finally:
             modal_widget.is_modal = was_modal
             top_widget = old_top_widget

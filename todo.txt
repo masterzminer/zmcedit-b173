@@ -1,5 +1,6 @@
 go through and remove all the unnecessary imports
 
+Probably change the install scripts to be python scripts so it's one command to build regardless of os
 
 make release 1.0
 

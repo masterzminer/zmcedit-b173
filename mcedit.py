@@ -621,6 +621,9 @@ class OptionsPanel(Dialog):
         oldFileBrowserRow = mceutils.CheckBoxLabel("Old File Browser", ref=Settings.use_old_file_browser,
             tooltipText="Use the built in file browser instead of an os native browser")
 
+        ignore_error_warnings_row = mceutils.CheckBoxLabel("Ignore Error Warnings", ref=Settings.ignore_error_warnings,
+            tooltipText="Ignore errors when MC Edit encounters them, otherwise errors will prompt for what to do when they occur")
+
         spaceHeightRow = mceutils.IntInputRow("Low Detail Height", ref=Settings.space_height,
             tooltipText="When you are this far above the top of the world, move fast and use low-detail mode")
 
@@ -649,6 +652,7 @@ class OptionsPanel(Dialog):
             centerMouseFixRow,
             menuStarsRow,
             oldFileBrowserRow,
+            ignore_error_warnings_row,
         )
 
         right_col = albow.Column(options, align='r')

@@ -162,6 +162,7 @@ class _SettingsSection(Section):
     long_distance_mode = S(False)
 
     close_minecraft_warning = S(True)
+    ignore_error_warnings = S(False)
 
     fov = S(70.0)
 
