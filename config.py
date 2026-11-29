@@ -186,7 +186,7 @@ class _SettingsSection(Section):
     draw_tile_entities = S(True)
     draw_tile_ticks = S(False)
     draw_unpopulated_chunks = S(True)
-    vertex_buffer_limit = S(384)
+    vertex_buffer_limit = S(1024)
 
     vsync = S(True)
     view_mode = S("Camera")

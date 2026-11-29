@@ -1,5 +1,3 @@
-fix chunks not properly obeying render distance? Or unloading unnecessarily?
-
 Probably change the install scripts to be python scripts so it's one command to build regardless of os
 
 full regression test using the built executable
