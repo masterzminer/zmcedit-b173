@@ -249,8 +249,6 @@ materials = MCMaterials(defaultName="Unknown")
 materials.addYamlBlocksFromFile(directories.ASSETS / "minecraft.yaml")
 
 
-from .faces import *
-
 # --- Static block defs ---
 
 materials.Stone = materials[1, 0]

@@ -4,8 +4,9 @@ Created on Jul 23, 2011
 @author: Rio
 '''
 
-from .nbt import *
-from . import nbt
+from pymclevel import nbt
+from pymclevel.pynbt import TAG_Short, TAG_List, TAG_Int, TAG_Float, TAG_Byte, TAG_Compound, TAG_String, TAG_Double
+
 from copy import deepcopy
 
 __all__ = "Entity, TileEntity".split(", ")

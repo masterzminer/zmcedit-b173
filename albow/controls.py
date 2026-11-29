@@ -1,7 +1,6 @@
 from pygame import Rect, draw
 from .widget import Widget, overridable_property
 from .theme import ThemeProperty
-from .utils import blit_in_rect, frame_rect
 from . import resource
 
 from typing import Protocol

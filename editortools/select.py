@@ -12,11 +12,14 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."""
 
+from OpenGL.GL import *
+from pygame.locals import *
 
-
+import numpy as np
+from OpenGL import GL
+import pygame
 from collections import defaultdict
 from .fill import BlockFillOperation
-from .toolbasics import *
 import mcplatform
 import operator
 from pygame import mouse
@@ -31,9 +34,20 @@ from pymclevel import material
 from albow.dialogs import ask
 from albow.theme import root as theme_root
 
-from config import SelectToolSettings, ColorSettings
+from config import SelectToolSettings, ColorSettings, Settings
 import log
 
+from depths import DepthOffset
+
+from mceutils import setWindowCaption, showProgress, drawCube, drawFace, drawTerrainCuttingWire
+
+from editortools.toolbasics import EditorTool, Operation, ToolOptions, NudgeButton
+
+from mceutils import alertException, ChoiceButton, CheckBoxLabel, IntInputRow
+
+from albow.controls import Button, Label
+from albow.layout import Row, Column
+from albow.root import Panel
 
 def parseValues(colorValues):
     if colorValues is None:
@@ -268,7 +282,7 @@ class SelectionTool(EditorTool):
             box = self.selectionBoxInProgress()
             if box:
                 size = "{s[0]} W x {s[2]} L x {s[1]} H".format(s=box.size)
-            if key.get_mods() & KMOD_ALT:
+            if pygame.key.get_mods() & KMOD_ALT:
                 if size:
                     return size
                 elif self.dragResizeFace is not None:
@@ -280,7 +294,7 @@ class SelectionTool(EditorTool):
                 return self.worldTooltipForBlock(pos) or size
 
         except Exception as e:
-            traceback.print_exc()
+            log.error("Error building world tooltip")
             return repr(e)
 
     def worldTooltipForBlock(self, pos):
@@ -363,7 +377,7 @@ class SelectionTool(EditorTool):
 
     @alertException
     def nudgeBlocks(self, dir):
-        if key.get_mods() & KMOD_SHIFT:
+        if pygame.key.get_mods() & KMOD_SHIFT:
             dir = list(map(operator.mul, dir, (16, 16, 16)))
         op = NudgeBlocksOperation(self.editor, self.selectionBox(), dir)
 
@@ -372,7 +386,7 @@ class SelectionTool(EditorTool):
         self.editor.addUnsavedEdit()
 
     def nudgeSelection(self, dir):
-        if key.get_mods() & KMOD_SHIFT:
+        if pygame.key.get_mods() & KMOD_SHIFT:
             dir = list(map(operator.mul, dir, (16, 16, 16)))
 
         points = self.getSelectionPoints()
@@ -388,7 +402,7 @@ class SelectionTool(EditorTool):
     def nudgePoint(self, p, n):
         if self.selectionBox() is None:
             return
-        if key.get_mods() & KMOD_SHIFT:
+        if pygame.key.get_mods() & KMOD_SHIFT:
             n = list(map(operator.mul, n, (16, 16, 16)))
         self.setSelectionPoint(p, list(map(operator.add, self.getSelectionPoint(p), n)))
 
@@ -707,7 +721,7 @@ class SelectionTool(EditorTool):
                     # draw highlighted block faces when nudging
                     if (widget.parent == n or widget == n):
                         glEnable(GL_BLEND)
-                        nudge_faces = array([
+                        nudge_faces = np.array([
                                selectionBox.minx, selectionBox.miny, selectionBox.minz,
                                selectionBox.minx, selectionBox.maxy, selectionBox.minz,
                                selectionBox.minx, selectionBox.maxy, selectionBox.maxz,
@@ -823,7 +837,7 @@ class SelectionTool(EditorTool):
             box = self.selectionBoxForCorners(otherCorner, pos)
             if self.chunkMode:
                 box = box.chunkBox(self.editor.level)
-                if key.get_mods() & KMOD_ALT:
+                if pygame.key.get_mods() & KMOD_ALT:
                     selectionColor = [1., 0., 0.]
             self.editor.drawConstructionCube(box, selectionColor + [self.alpha, ])
         else:

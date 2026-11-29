@@ -4,7 +4,7 @@ from pygame.locals import *
 from pygame.event import Event
 from pygame import mouse
 
-from glbackground import *
+from glbackground import Panel
 from . import widget
 from .widget import Widget
 

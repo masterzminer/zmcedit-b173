@@ -13,8 +13,10 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."""
 
 
+from OpenGL.GL import *
 
-from .toolbasics import *
+from glutils import gl, DisplayList
+
 from albow.dialogs import Dialog, ask
 import numpy as np
 import mcplatform
@@ -24,7 +26,18 @@ import log
 from pymclevel.box import BoundingBox
 from pymclevel.infiniteworld import ChunkedLevelMixin
 from pymclevel.mclevelbase import ChunkNotPresent
+from pymclevel.material import materials
 
+from mceutils import setWindowCaption, showProgress, CheckBoxLabel, ChoiceButton, IntInputRow
+
+from editortools.toolbasics import EditorTool
+
+from mceutils import alertException
+
+from albow.controls import Button, Label, AttrRef, ValueDisplay
+from albow.layout import Row, Column
+from albow.root import Panel
+from albow.widget import Widget
 
 class ChunkToolPanel(Panel):
 
@@ -143,10 +156,10 @@ class ChunkTool(EditorTool):
             for size, chunks in sizedChunks.items():
                 if not len(chunks):
                     continue
-                chunks = array(chunks, dtype='float32')
+                chunks = np.array(chunks, dtype='float32')
 
                 chunkPosition = np.zeros(shape=(chunks.shape[0], 4, 3), dtype='float32')
-                chunkPosition[..., (0, 2)] = array(((0, 0), (0, 1), (1, 1), (1, 0)), dtype='float32')
+                chunkPosition[..., (0, 2)] = np.array(((0, 0), (0, 1), (1, 1), (1, 0)), dtype='float32')
                 chunkPosition[..., (0, 2)] *= size
                 chunkPosition[..., (0, 2)] += chunks[:, np.newaxis, :]
                 chunkPosition *= 16

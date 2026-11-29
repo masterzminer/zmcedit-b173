@@ -14,22 +14,35 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."""
 
 import re
 import os
+import sys
 
-from .toolbasics import *
 from albow.dialogs import wrapped_label
-from albow import *
 from albow.tab_panel import TabPanel
 from albow.table_view import TableView, TableColumn
 
 import importlib
 from pathlib import Path
-from config import LastDir, Settings, LastFilter, HiddenFilters, save_config
+from config import LastDir, Settings, LastFilter, HiddenFilters, Keys, save_config
 
 from pymclevel.box import BoundingBox
+from pymclevel import material
+from pymclevel.material import materials, Block
+
 import arguments
+import directories
 import log
 import mcplatform
-from pymclevel import material
+
+from mceutils import setWindowCaption, showProgress, alertException, ChoiceButton, CheckBoxLabel
+
+from editortools.toolbasics import EditorTool, Operation, ToolOptions, BlockButton
+
+from albow.controls import Button, Label, AttrRef, CheckBox
+from albow.layout import Row, Column
+from albow.root import Panel
+from albow.widget import Widget
+from albow.fields import IntField, FloatField, TextField
+from albow.dialogs import alert, Dialog
 
 DEFAULT_FILTER_SEARCH_TEXT = "RandomBlocks_py"
 
@@ -425,7 +438,7 @@ class FilterToolPanel(Panel):
                 self.filterOptionsPanel = FilterModuleOptions(self.tool, module)
             except Exception as e:
                 alert("Error creating filter inputs for {0}: {1}".format(module, e))
-                traceback.print_exc()
+                log.error(f"Error creating filter inputs for {module}")
                 ALL_FILTER_MODULES.pop(self.selectedFilterName)
                 if not self.selectedFilterName:
                     self.select_filter(enabled_filters[0])

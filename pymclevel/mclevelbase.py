@@ -6,13 +6,7 @@ Created on Jul 22, 2011
 
 from contextlib import contextmanager
 
-from .nbt import *
-from .material import *
-from .entity import *
-
-from .faces import *
-#String constants for common tag names
-
+# String constants for common tag names
 Entities = "Entities"
 TileEntities = "TileEntities"
 

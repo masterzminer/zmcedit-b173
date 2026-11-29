@@ -20,7 +20,7 @@ A UI element that only draws a single OpenGL quad.
 
 from albow.openglwidgets import GLOrtho
 from OpenGL.GL import glEnable, glColor, glVertexPointer, glDrawArrays, glDisable, GL_BLEND, GL_FLOAT, GL_QUADS
-from numpy import array
+import numpy as np
 
 
 class GLBackground(GLOrtho):
@@ -32,7 +32,7 @@ class GLBackground(GLOrtho):
 
         glEnable(GL_BLEND)
         glColor(color[0], color[1], color[2], color[3])
-        glVertexPointer(2, GL_FLOAT, 0, array([-1, -1, -1, 1, 1, 1, 1, -1], dtype='float32'))
+        glVertexPointer(2, GL_FLOAT, 0, np.array([-1, -1, -1, 1, 1, 1, 1, -1], dtype='float32'))
         glDrawArrays(GL_QUADS, 0, 4)
         glDisable(GL_BLEND)
 

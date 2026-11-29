@@ -14,18 +14,40 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."""
 
 import os
 
-from .toolbasics import *
+from OpenGL.GL import *
+from pygame.locals import *
+
+import pygame
+import numpy as np
+
+from glutils import gl
+
 from .select import SelectionOperation
 
 from pymclevel.box import BoundingBox
 from pymclevel.infiniteworld import MCBetaLevel
 from pymclevel.schematic import MCSchematic
 from pymclevel.mclevel import fromFile
+from pymclevel.material import materials
 
 from config import LastDir, Keys, CloneToolSettings
 import log
 import operator
 import mcplatform
+
+from renderer import PreviewRenderer
+from depths import DepthOffset
+
+from mceutils import setWindowCaption, showProgress, drawFace, alertException
+
+from editortools.toolbasics import EditorTool, NudgeButton, Operation, ToolOptions
+
+from albow.controls import Button, Label, AttrRef, CheckBox
+from albow.layout import Row, Column
+from albow.root import Panel
+from albow.widget import Widget
+from albow.fields import IntField, FloatField
+from albow.dialogs import alert
 
 class CoordsInput(Widget):
     is_gl_container = True
@@ -404,7 +426,7 @@ class CloneTool(EditorTool):
             x, y, z = nudge
             nudge = x << 4, y, z << 4
 
-        if key.get_mods() & KMOD_SHIFT:
+        if pygame.key.get_mods() & KMOD_SHIFT:
             nudge = self.quickNudge(nudge)
 
         self.destPoint = list(map(lambda a, b: a + b, self.destPoint, nudge))
@@ -744,7 +766,7 @@ class CloneTool(EditorTool):
         dragPos = list(map(int, list(map(np.floor, self.positionOnDraggingPlane()))))
         delta = list(map(lambda s, e: e - int(np.floor(s)), self.draggingStartPoint, dragPos))
 
-        if key.get_mods() & KMOD_SHIFT:
+        if pygame.key.get_mods() & KMOD_SHIFT:
             ad = list(map(abs, delta))
             mid_x = ad.index(max(ad))
             d = [0, 0, 0]
@@ -991,7 +1013,7 @@ class ConstructionTool(CloneTool):
     def toolSelected(self):
         self.editor.mouseLookOff()
 
-        mods = key.get_mods()
+        mods = pygame.key.get_mods()
         if mods & KMOD_ALT and mods & KMOD_SHIFT:
             self.loadLevel(self.createTestBoard())
             return

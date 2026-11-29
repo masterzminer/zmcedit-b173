@@ -4,15 +4,24 @@ Created on Jul 22, 2011
 @author: Rio
 '''
 
-from .mclevelbase import *
+import os
+import sys
+
+from contextlib import closing
+
+import gzip
+
 from .level import MCLevel, EntityLevel
 import numpy as np
 from io import BytesIO
+
 from pymclevel import blockrotation
 from pymclevel.box import BoundingBox
 from pymclevel.material import materials
 from pymclevel import nbt
-import sys
+from pymclevel.pynbt import TAG_Compound, TAG_Short, TAG_List, TAG_Byte_Array, TAG_Byte, TAG_String, TAG_Int
+from pymclevel.mclevelbase import Height, Length, Width, Entities, TileEntities, Blocks, Data
+from pymclevel.mclevelbase import ChunkMalformed, decompress_first, unpack_first, exhaust
 
 import log
 

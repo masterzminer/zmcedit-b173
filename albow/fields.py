@@ -3,7 +3,6 @@ import pygame
 from pygame.locals import K_LEFT, K_RIGHT, K_TAB, K_c, K_v, SCRAP_TEXT
 from .widget import Widget, overridable_property
 from .controls import Control
-from config_classes import Setting
 import log
 
 

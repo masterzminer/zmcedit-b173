@@ -12,34 +12,35 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."""
 
-
-
+from OpenGL import GL
 from OpenGL.GL import *
-from pymclevel import *
+from pygame.locals import *
 
-from albow import *
 from albow.openglwidgets import GLPerspective
 
 from pygame import key
-from pygame.locals import *
 
-from mceutils import *
 from depths import DepthOffset
-from renderer import *
-from glutils import *
-from glbackground import *
+from glbackground import GLBackground, Panel, GLOrtho
+from glutils import FramebufferTexture, gl, DisplayList
 from albow.dialogs import Dialog
 from albow.root import Cancel
 import numpy as np
 from OpenGL import GLU
 from config import Keys
+from renderer import PreviewRenderer
 
-from albow.controls import ButtonBase
+from albow.controls import ButtonBase, Label, AttrRef, Button, ValueDisplay
 from albow.table_view import TableView, TableColumn
+from albow.widget import Widget
+from albow.layout import Row, Column
+from albow.fields import TextField
 
 from pymclevel.box import BoundingBox
 from pymclevel.material import materials
 from pymclevel.schematic import MCSchematic
+
+from mceutils import showProgress
 
 import log
 
@@ -176,11 +177,11 @@ class ThumbView(GLPerspective):
             GL.glLoadIdentity()
             GL.glEnableClientState(GL.GL_TEXTURE_COORD_ARRAY)
             GL.glColor(1.0, 1.0, 1.0, 1.0)
-            GL.glVertexPointer(2, GL.GL_FLOAT, 0, array([-1, -1,
+            GL.glVertexPointer(2, GL.GL_FLOAT, 0, np.array([-1, -1,
                          - 1, 1,
                          1, 1,
                          1, -1, ], dtype='float32'))
-            GL.glTexCoordPointer(2, GL.GL_FLOAT, 0, array([0, 0, 0, 256, 256, 256, 256, 0], dtype='float32'))
+            GL.glTexCoordPointer(2, GL.GL_FLOAT, 0, np.array([0, 0, 0, 256, 256, 256, 256, 0], dtype='float32'))
             e = (GL_TEXTURE_2D,)
             if not self.drawBackground:
                 e += (GL_ALPHA_TEST,)
@@ -266,7 +267,7 @@ class BlockView(GLOrtho):
         glEnable(GL_ALPHA_TEST)
         materials.terrainTexture.bind()
         glEnableClientState(GL_TEXTURE_COORD_ARRAY)
-        glVertexPointer(2, GL_FLOAT, 0, array([-1, -1,
+        glVertexPointer(2, GL_FLOAT, 0, np.array([-1, -1,
                                  - 1, 1,
                                  1, 1,
                                  1, -1, ], dtype='float32'))
@@ -276,7 +277,7 @@ class BlockView(GLOrtho):
         ty = float(texOrigin[1])
 
         glTexCoordPointer(2, GL_FLOAT, 0,
-                        array([
+                        np.array([
                             tx, ty + 16,
                             tx, ty,
                             tx + 16, ty,

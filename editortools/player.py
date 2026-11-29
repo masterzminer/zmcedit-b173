@@ -12,14 +12,14 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."""
 
+from OpenGL.GL import *
 
-from .toolbasics import *
-from pymclevel.box import FloatBox
 import numpy as np
+
+from pymclevel.box import FloatBox
 from pymclevel.mclevelbase import PlayerNotFound
 from pymclevel.infiniteworld import MCBetaLevel
 from pymclevel.material import materials
-
 from pymclevel.box import BoundingBox
 
 from config import SpawnToolSettings
@@ -27,6 +27,17 @@ import log
 
 from albow.dialogs import ask
 from albow.table_view import TableView, TableColumn
+
+from mceutils import loadPNGTexture, drawTerrainCuttingWire, drawCube, alertException
+from renderer import DisplayList
+
+from editortools.toolbasics import EditorTool, Operation, ToolOptions
+
+from albow.controls import Button, Label, CheckBox
+from albow.layout import Row, Column
+from albow.root import Panel
+from albow.dialogs import alert
+
 
 class PlayerMoveOperation(Operation):
     undoPos = None
@@ -467,7 +478,7 @@ class PlayerSpawnPositionTool(PlayerPositionTool):
 
     def drawCage(self, x, y, z):
         cageTexVerts = materials.blockTextures[52, 0]
-        cageTexVerts = array([((tx, ty), (tx + 16, ty), (tx + 16, ty + 16), (tx, ty + 16)) for (tx, ty) in cageTexVerts], dtype='float32')
+        cageTexVerts = np.array([((tx, ty), (tx + 16, ty), (tx + 16, ty + 16), (tx, ty + 16)) for (tx, ty) in cageTexVerts], dtype='float32')
         glEnable(GL_ALPHA_TEST)
 
         drawCube(BoundingBox((x, y, z), (1, 1, 1)), texture=materials.terrainTexture, textureVertices=cageTexVerts)

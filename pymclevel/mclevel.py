@@ -136,12 +136,12 @@ Copyright 2010 David Rio Vierra
 """
 
 from numpy import frombuffer
-from . import nbt
 
-from .mclevelbase import *
-from .infiniteworld import *
-from .level import *
-from .schematic import *
+from pymclevel import nbt
+from pymclevel.pynbt import gunzip
+from pymclevel.level import MCLevel
+from pymclevel.infiniteworld import MCBetaLevel
+from pymclevel.schematic import MCSchematic, INVEditChest
 
 from pathlib import Path
 

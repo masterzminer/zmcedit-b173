@@ -1,6 +1,3 @@
-
-# vim:set sw=2 sts=2 ts=2:
-
 """
 Named Binary Tag library. Serializes and deserializes TAG_* objects
 to and from binary data. Load a Minecraft level by calling nbt.load().
@@ -512,7 +509,6 @@ def load(filename="", buf=None):
         return loadFile(filename)
     if isinstance(buf, str): buf = np.fromstring(buf, np.uint8)
     data = buf
-    #if buf != None: data = buf
     if not len(buf):
         raise NBTFormatError("Asked to load root tag of zero length")
 

@@ -15,10 +15,17 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."""
 
 
-import mcplatform
-from mceutils import ChoiceButton
+from OpenGL.GL import *
+from pygame.locals import *
+
+from glutils import gl
+
+import pygame
+
 import tempfile
-from .toolbasics import *
+from datetime import datetime
+from collections import deque
+
 from functools import reduce
 import numpy as np
 from pymclevel.material import materials, natural_block_mask
@@ -31,9 +38,24 @@ from pymclevel.box import BoundingBox
 from pymclevel.schematic import MCSchematic
 from pymclevel.infiniteworld import MCBetaLevel
 from pymclevel.faces import faceDirections
-from pymclevel.level import extractHeights, MCLevel
+from pymclevel.level import extractHeights, MCLevel, FakeChunk
 from pymclevel.mclevel import fromFile
 from pymclevel.mclevelbase import exhaust
+
+
+from editortools.toolbasics import BlockButton, Operation, ToolOptions, BlockPicker, EditorTool
+
+import mcplatform
+from mceutils import ChoiceButton, CheckBoxLabel, showProgress, IntInputRow, ValueDisplay, alertException, drawTerrainCuttingWire
+
+from albow.dialogs import alert
+from albow.controls import Button, CheckBox, Label
+from albow.layout import Row, Column
+from albow.root import Panel
+from albow.fields import IntField, FloatField
+
+from config import Settings
+
 
 class BrushMode(object):
     def dirtyBoxForPointAndOptions(self, point):
@@ -595,16 +617,16 @@ class BrushOperation(Operation):
         outputShape = (outputShape[0], outputShape[2], outputShape[1])
 
         shape = shape[0], shape[2], shape[1]
-        offset = array(offset) - array(box.origin)
+        offset = np.array(offset) - np.array(box.origin)
         offset = offset[[0, 2, 1]]
 
         indices = np.indices(outputShape, dtype=float)
-        half_shape = array([(i >> 1) - ((i & 1 == 0) and 0.5 or 0) for i in shape])
+        half_shape = np.array([(i >> 1) - ((i & 1 == 0) and 0.5 or 0) for i in shape])
 
         blockCenters = indices - half_shape[:, np.newaxis, np.newaxis, np.newaxis]
         blockCenters -= offset[:, np.newaxis, np.newaxis, np.newaxis]
 
-        shape = array(shape, dtype='float32')
+        shape = np.array(shape, dtype='float32')
 
         # Shapes that are then stretched based on the brush size
 
@@ -963,7 +985,7 @@ class BrushTool(CloneTool):
 
     @property
     def worldTooltipText(self):
-        if (key.get_mods() & KMOD_ALT) and get_brush_mode().name != "Paste" and get_brush_mode().name != "Erode":
+        if (pygame.key.get_mods() & KMOD_ALT) and get_brush_mode().name != "Paste" and get_brush_mode().name != "Erode":
             try:
                 if self.editor.blockFaceUnderCursor is None:
                     return
@@ -1006,7 +1028,7 @@ class BrushTool(CloneTool):
 
     @alertException
     def mouseDown(self, evt, pos, direction):
-        if (key.get_mods() & KMOD_ALT) and get_brush_mode().name != "Paste":
+        if (pygame.key.get_mods() & KMOD_ALT) and get_brush_mode().name != "Paste":
             id = self.editor.level.blockAt(*pos)
             data = self.editor.level.blockDataAt(*pos)
             b = materials.blockWithID(id, data)
@@ -1039,7 +1061,7 @@ class BrushTool(CloneTool):
             self.draggedPositions = [point]
             return
 
-        if key.get_mods() & KMOD_SHIFT and len(self.draggedPositions):
+        if pygame.key.get_mods() & KMOD_SHIFT and len(self.draggedPositions):
             points = bresenham(self.draggedPositions[-1], point)
             self.draggedPositions.extend(points[1:])
         else:
@@ -1275,7 +1297,7 @@ class BrushTool(CloneTool):
     lastPosition = None
 
     def drawTerrainReticle(self):
-        if (key.get_mods() & KMOD_ALT) and get_brush_mode().name != "Paste":
+        if (pygame.key.get_mods() & KMOD_ALT) and get_brush_mode().name != "Paste":
             # eyedropper mode
             self.editor.drawWireCubeReticle(color=(0.2, 0.6, 0.9, 1.0))
         else:
@@ -1295,7 +1317,7 @@ class BrushTool(CloneTool):
             brush_mode = get_brush_mode()
             dirtyBox = brush_mode.dirtyBoxForPointAndOptions(reticlePoint)
             self.drawTerrainPreview(dirtyBox.origin)
-            if key.get_mods() & KMOD_SHIFT and self.lastPosition and brush_mode.name != "Flood Fill":
+            if pygame.key.get_mods() & KMOD_SHIFT and self.lastPosition and brush_mode.name != "Flood Fill":
                 glColor4f(1.0, 1.0, 1.0, 0.7)
                 with gl.glBegin(GL_LINES):
                     glVertex3f(*[a + 0.5 for a in self.lastPosition])

@@ -1,7 +1,6 @@
 
 import textwrap
-from pygame import Rect, event
-from pygame.locals import *
+from pygame import event
 from .widget import Widget
 from .controls import Label, Button
 from .layout import Row, Column
