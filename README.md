@@ -27,21 +27,24 @@ I eventually intend to attempt to make a build for Windows 10/11, this is a low 
 Currently I have not tested this port on Windows.
 
 I will not attempt to make a build for Mac, though it's python, in theory it should be straight forward, if you want to try.
-It's also worth noting that I have not tested any aspect of this port on Mac, there could be issues specific to Mac.
+In places with os specific handling, I have placed minimal implementations where Mac would go.
+It's worth noting that I have not tested any aspect of this port on Mac, there could be issues specific to Mac.
 I have no plans to support and or make fixes for Mac.
 
 
 # Building from source
 
 To build from source
-1. Clone this repo
-2. Run `./install.sh`
-3. This creates a virtual environment
-4. Then installs all python dependencies via pip
-5. Then builds an executable via pyinstaller
-6. The dist directory should contain the stand alone executable
+1. Ensure you have python3 installed
+2. Clone this repo
+3. Run `python3 install.py`
+4. This creates a virtual environment
+5. Then installs all python dependencies via pip
+6. Then builds the Cython nbt module
+7. Then builds an executable via pyinstaller
+8. The dist directory should contain the stand alone executable
 
-If you already have the virtual environment setup, the pip dependencies installed, and the Cython for the nbt module is already built, just run `./installing/build.sh`
+If any of these steps are already done, the single `install.py` script should skip over the unnecessary steps.
 
 
 # Custom Filters

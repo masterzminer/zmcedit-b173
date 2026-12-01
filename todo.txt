@@ -1,5 +1,3 @@
-Probably change the install scripts to be python scripts so it's one command to build regardless of os
-
 full regression test using the built executable
 
 make release 1.0
