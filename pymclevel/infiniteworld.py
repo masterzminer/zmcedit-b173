@@ -268,9 +268,9 @@ class MCChunk(LightedChunk):
 
     def create(self):
         (cx, cz) = self.chunkPosition
-        chunkTag = nbt.TAG_Compound()
+        chunkTag = TAG_Compound()
         chunkTag.name = ""
-        levelTag = nbt.TAG_Compound()
+        levelTag = TAG_Compound()
         chunkTag[Level] = levelTag
 
         levelTag[TerrainPopulated] = TAG_Byte(1)
@@ -2416,12 +2416,12 @@ class MCBetaLevel(ChunkedLevelMixin, EntityLevel):
 
     def setPlayerDimension(self, d, player="Player"):
         playerTag = self.getPlayerTag(player)
-        if "Dimension" not in playerTag: playerTag["Dimension"] = nbt.TAG_Int(0)
+        if "Dimension" not in playerTag: playerTag["Dimension"] = TAG_Int(0)
         playerTag["Dimension"].value = d
 
 
     def setPlayerPosition(self, pos, player="Player"):
-        posList = nbt.TAG_List([nbt.TAG_Double(p) for p in pos])
+        posList = TAG_List([TAG_Double(p) for p in pos])
         playerTag = self.getPlayerTag(player)
 
         playerTag["Pos"] = posList
@@ -2434,7 +2434,7 @@ class MCBetaLevel(ChunkedLevelMixin, EntityLevel):
         return pos
 
     def setPlayerOrientation(self, yp, player="Player"):
-        self.getPlayerTag(player)["Rotation"] = nbt.TAG_List([nbt.TAG_Float(p) for p in yp])
+        self.getPlayerTag(player)["Rotation"] = TAG_List([TAG_Float(p) for p in yp])
 
     def getPlayerOrientation(self, player="Player"):
         """ returns (yaw, pitch) """

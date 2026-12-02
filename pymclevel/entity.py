@@ -4,7 +4,6 @@ Created on Jul 23, 2011
 @author: Rio
 '''
 
-from pymclevel import nbt
 from pymclevel.pynbt import TAG_Short, TAG_List, TAG_Int, TAG_Float, TAG_Byte, TAG_Compound, TAG_String, TAG_Double
 
 from copy import deepcopy
@@ -145,7 +144,7 @@ class Entity(object):
     def copyWithOffset(cls, entity, copyOffset):
         eTag = deepcopy(entity)
 
-        positionTags = list(map(lambda p, co: nbt.TAG_Double(p.value + co), eTag["Pos"], copyOffset))
+        positionTags = list(map(lambda p, co: TAG_Double(p.value + co), eTag["Pos"], copyOffset))
         eTag["Pos"] = TAG_List(positionTags)
 
         if eTag["id"].value == "Painting":
