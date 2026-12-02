@@ -135,7 +135,7 @@ class Modes:
             checkData = (doomedBlock not in (8, 9, 10, 11))
             indiscriminate = BrushToolSettings.flood_indiscriminate.v
 
-            if doomedBlock == op.blockInfo.ID:
+            if doomedBlock == op.blockInfo.ID and doomedBlockData == op.blockInfo.blockData:
                 return
             if indiscriminate:
                 checkData = False
