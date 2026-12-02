@@ -58,9 +58,9 @@ from config import Settings
 
 
 class BrushMode(object):
-    def dirtyBoxForPointAndOptions(self, point):
+    def dirtyBoxForPointAndOptions(self, tool, point):
         # also used to position the preview reticle
-        size = _get_brush_size()
+        size = tool.brushSize
         origin = list(map(lambda x, s: x - (s >> 1), point, size))
         return BoundingBox(origin, size)
 
@@ -356,7 +356,7 @@ class Modes:
         def find_centered_point(self, point):
             return [p + c + lev for p, c, lev in zip(point, self._get_paste_offset(), self._level_offset)]
         
-        def dirtyBoxForPointAndOptions(self, point):
+        def dirtyBoxForPointAndOptions(self, tool, point):
             p = self._paste_level
             return BoundingBox(self.find_centered_point(point), [p.Width, p.Height, p.Length])
 
@@ -573,7 +573,7 @@ class BrushOperation(Operation):
 
         self.points = points
 
-        self.brushSize = _get_brush_size()
+        self.brushSize = tool.brushSize
         self.blockInfo = BrushToolSettings.fill_block.get()
 
         if max(self.brushSize) > BrushTool.maxBrushSize:
@@ -581,7 +581,7 @@ class BrushOperation(Operation):
         if max(self.brushSize) < 1:
             self.brushSize = (1, 1, 1)
 
-        boxes = [get_brush_mode().dirtyBoxForPointAndOptions(p) for p in points]
+        boxes = [get_brush_mode().dirtyBoxForPointAndOptions(tool, p) for p in points]
         self._dirtyBox = reduce(lambda a, b: a.union(b), boxes)
 
     undoSchematic = None
@@ -761,7 +761,7 @@ class BrushOperation(Operation):
 
     def performAtPoint(self, point):
         try:
-            dirtyBox = get_brush_mode().dirtyBoxForPointAndOptions(point)
+            dirtyBox = get_brush_mode().dirtyBoxForPointAndOptions(self.tool, point)
             return get_brush_mode().performAtPoint(self, point, dirtyBox)
         except Exception as e:
             # If an exception happens, get rid of the original dragged positions
@@ -1315,7 +1315,7 @@ class BrushTool(CloneTool):
                 self.setupPreview()
 
             brush_mode = get_brush_mode()
-            dirtyBox = brush_mode.dirtyBoxForPointAndOptions(reticlePoint)
+            dirtyBox = brush_mode.dirtyBoxForPointAndOptions(self, reticlePoint)
             self.drawTerrainPreview(dirtyBox.origin)
             if pygame.key.get_mods() & KMOD_SHIFT and self.lastPosition and brush_mode.name != "Flood Fill":
                 glColor4f(1.0, 1.0, 1.0, 0.7)
