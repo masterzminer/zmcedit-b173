@@ -19,7 +19,7 @@ from pymclevel import blockrotation
 from pymclevel.box import BoundingBox
 from pymclevel.material import materials
 from pymclevel import nbt
-from pymclevel.pynbt import TAG_Compound, TAG_Short, TAG_List, TAG_Byte_Array, TAG_Byte, TAG_String, TAG_Int
+from pymclevel.nbt import TAG_Compound, TAG_Short, TAG_List, TAG_Byte_Array, TAG_Byte, TAG_String, TAG_Int
 from pymclevel.mclevelbase import Height, Length, Width, Entities, TileEntities, Blocks, Data
 from pymclevel.mclevelbase import ChunkMalformed, decompress_first, unpack_first, exhaust
 

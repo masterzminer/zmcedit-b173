@@ -3,7 +3,7 @@
 # http://youtube.com/SethBling
 
 
-from pymclevel.pynbt import TAG_Int, TAG_Short, TAG_Double, TAG_Float
+from pymclevel.nbt import TAG_Int, TAG_Short, TAG_Double, TAG_Float
 
 displayName = "Change Mob Properties"
 	

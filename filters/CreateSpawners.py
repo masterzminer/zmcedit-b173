@@ -3,7 +3,7 @@
 # http://youtube.com/SethBling
 
 
-from pymclevel.pynbt import TAG_Short
+from pymclevel.nbt import TAG_Short
 from pymclevel.entity import TileEntity
 
 displayName = "Create Spawners"

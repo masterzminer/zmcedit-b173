@@ -16,7 +16,7 @@ from datetime import datetime
 import itertools
 import gzip
 
-from pymclevel.pynbt import gunzip, TAG_Byte, TAG_Int, TAG_Byte_Array, TAG_Long, TAG_Int_Array, TAG_List, TAG_Double, TAG_String, TAG_Compound, TAG_Short, TAG_Float
+from pymclevel.nbt import gunzip, TAG_Byte, TAG_Int, TAG_Byte_Array, TAG_Long, TAG_Int_Array, TAG_List, TAG_Double, TAG_String, TAG_Compound, TAG_Short, TAG_Float
 from pymclevel.box import BoundingBox
 from pymclevel import nbt
 from pymclevel import blockrotation

@@ -18,7 +18,7 @@ from pymclevel.box import BoundingBox
 from pymclevel.material import materials
 from pymclevel.mclevelbase import exhaust, ChunkNotPresent
 from pymclevel.entity import Entity, TileEntity
-from pymclevel.pynbt import TAG_Compound
+from pymclevel.nbt import TAG_Compound
 
 import itertools
 

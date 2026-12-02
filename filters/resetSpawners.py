@@ -4,7 +4,7 @@
 
 # Code was copied form SethBing, as stated above, and then modified by masterzminer
 
-from pymclevel.pynbt import TAG_Short
+from pymclevel.nbt import TAG_Short
 import log
 
 displayName = "Reset Delay to 0"

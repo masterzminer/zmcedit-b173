@@ -3,7 +3,7 @@
 # http://youtube.com/SethBling
 
 
-from pymclevel.pynbt import TAG_Long
+from pymclevel.nbt import TAG_Long
 import log
 
 # This mimics some of the functionality from the Java Random class.

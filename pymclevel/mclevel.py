@@ -138,7 +138,7 @@ Copyright 2010 David Rio Vierra
 from numpy import frombuffer
 
 from pymclevel import nbt
-from pymclevel.pynbt import gunzip
+from pymclevel.nbt import gunzip
 from pymclevel.level import MCLevel
 from pymclevel.infiniteworld import MCBetaLevel
 from pymclevel.schematic import MCSchematic, INVEditChest
