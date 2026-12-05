@@ -898,15 +898,15 @@ class BrushToolOptions(ToolOptions):
         self.shrink_wrap()
         return
 
-from .clone import CloneTool
+from .clone import AbstractCloneTool
 
 
-class BrushTool(CloneTool):
+class BrushTool(AbstractCloneTool):
     tooltipText = "Brush\nRight-click for options"
     toolIconName = "brush"
 
-    def __init__(self, *args):
-        CloneTool.__init__(self, *args)
+    def __init__(self, editor):
+        super().__init__(None, editor)
         self.optionsPanel = BrushToolOptions()
         self.draggedPositions = []
 
@@ -925,8 +925,6 @@ class BrushTool(CloneTool):
 
     def all_tool_icons(self):
         return ["brush"]
-
-    panel = None
 
     def _setBrushSize(self, brushSize):
         if BrushToolSettings.update_offset.v:
@@ -971,7 +969,7 @@ class BrushTool(CloneTool):
     def loadLevel(self, level):
         self.level = level
         self.centerx, self.centery, self.centerz = -level.Width // 2, 0, -level.Length // 2
-        CloneTool.setupPreview(self)
+        AbstractCloneTool.setupPreview(self)
 
     @property
     def statusText(self):
@@ -1092,7 +1090,7 @@ class BrushTool(CloneTool):
 
     def rotate(self):
         if get_brush_mode().name == "Paste":
-            CloneTool.rotate(self)
+            AbstractCloneTool.rotate(self)
             return
         
         offs = self.reticleOffset
@@ -1104,7 +1102,7 @@ class BrushTool(CloneTool):
 
     def mirror(self):
         if get_brush_mode().name == "Paste":
-            CloneTool.mirror(self)
+            AbstractCloneTool.mirror(self)
             return
 
         offs = self.reticleOffset
@@ -1124,14 +1122,14 @@ class BrushTool(CloneTool):
 
     def flip(self):
         if get_brush_mode().name == "Paste":
-            CloneTool.flip(self)
+            AbstractCloneTool.flip(self)
             return
 
         self.decreaseBrushSize()
 
     def roll(self):
         if get_brush_mode().name == "Paste":
-            CloneTool.roll(self)
+            AbstractCloneTool.roll(self)
             return
 
         self.increaseBrushSize()
@@ -1209,7 +1207,7 @@ class BrushTool(CloneTool):
 
         self.level = FakeLevel()
 
-        CloneTool.setupPreview(self, alpha=BrushToolSettings.alpha.v)
+        AbstractCloneTool.setupPreview(self, alpha=BrushToolSettings.alpha.v)
 
     def resetToolDistance(self):
         mode = get_brush_mode()

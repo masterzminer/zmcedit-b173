@@ -285,14 +285,43 @@ class _CloneToolSection(Section):
 
     copy_air = S(True)
     copy_water = S(True)
-    place_immediately = S(True)
+    chunk_align = S(False)
+    repeat_count = S(1, min=1)
+    scale_factor = S(1.0)
+    offset = JS(r'{"x": 0, "y": 0, "z": 0}')
 
+    place_immediately = S(True)
     create_chunks = S(False)
 
     select_tool_after = S(True)
 
+    reset_input_on_use = S(False)
+
 
 CloneToolSettings = _CloneToolSection(config)
+
+
+class _ImportToolSection(Section):
+    """Settings for the paste/import tool"""
+
+    NAME = "import tool"
+
+    copy_air = S(True)
+    copy_water = S(True)
+    chunk_align = S(False)
+    repeat_count = S(1, min=1)
+    scale_factor = S(1.0)
+    offset = JS(r'{"x": 0, "y": 0, "z": 0}')
+
+    place_immediately = S(False)
+    create_chunks = S(False)
+
+    select_tool_after = S(True)
+
+    reset_input_on_use = S(True)
+
+
+ImportToolSettings = _ImportToolSection(config)
 
 
 class _FillToolSection(Section):

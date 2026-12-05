@@ -913,8 +913,9 @@ class EditorTool(object):
         pass
 
     def hidePanel(self):
-        if self.panel and self.panel.parent:
-            self.panel.parent.remove(self.panel)
+        if self.panel:
+            if self.panel.parent:
+                self.panel.parent.remove(self.panel)
             self.panel = None
 
     def performWithRetry(self, op, recordUndo=True):
