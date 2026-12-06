@@ -374,7 +374,9 @@ class AbstractCloneTool(EditorTool):
         # If settings isn't given, just don't setup the observers, but still use the clone settings
         if self.settings is not None:
             observer_name = f"{self.__class__}clone"
-            self.settings.chunk_align.add_observer(lambda v: self.align_dest_point_to_chunk(), observer_name)
+            def chunk_align_change(v):
+                if v: self.align_dest_point_to_chunk()
+            self.settings.chunk_align.add_observer(chunk_align_change, observer_name)
             self.settings.scale_factor.add_observer(lambda v: self.rescaleLevel(), observer_name)
             self.settings.offset.add_observer(lambda v: self.setupPreview(), observer_name)
         else:
@@ -497,6 +499,9 @@ class AbstractCloneTool(EditorTool):
         box = self.selectionBox()
         if box != None:
             self.destPoint = list(box.origin)
+        
+        if self.settings.chunk_align.v:
+            self.align_dest_point_to_chunk()
 
     cloneCameraDistance = 0
 
