@@ -2005,6 +2005,10 @@ class LevelEditor(GLViewport):
 
         self.loadFile(filename)
 
+        current_tool = self.toolbar.parent.currentTool
+        if current_tool is not None:
+            current_tool.toolSelected()
+
     @mceutils.alertException
     def saveFile(self):
         with mceutils.setWindowCaption("SAVING - "):
