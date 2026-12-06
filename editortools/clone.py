@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 """Copyright (c) 2010-2012 David Rio Vierra
 
 Permission to use, copy, modify, and/or distribute this software for any
@@ -60,24 +62,17 @@ class _CloneSettings:
     offset: Setting
     reset_input_on_use: Setting
 
-def _reset_clone_settings(settings: _CloneSettings):
-    settings.offset.set({"x": 0, "y": 0, "z": 0})
-    settings.scale_factor.set(1)
-    settings.repeat_count.set(1)
-
 class CoordsInput(Widget):
     is_gl_container = True
 
-    def __init__(self, settings: _CloneSettings):
+    def __init__(self, tool: AbstractCloneTool):
         Widget.__init__(self)
-        self.settings = settings
+        self.settings = tool.settings
 
         self.nudgeButton = NudgeButton()
         self.nudgeButton.nudge = self._nudge
-        def reset():
-            _reset_clone_settings(self.settings)
 
-        self.resetButton = Button("Reset", reset)
+        self.resetButton = Button("Reset", tool._reset_clone_settings)
 
         class OffsetRef:
             def __init__(o_self, c):
@@ -265,7 +260,7 @@ class CloneToolPanel(Panel):
             CheckBox(ref=settings.chunk_align), Label("Chunk Align")
         ))
 
-        self.offsetInput = CoordsInput(settings)
+        self.offsetInput = CoordsInput(tool)
         self.offsetInput.nudgeButton.bg_color = tool.color
         self.offsetInput.nudge = tool.nudge
 
@@ -489,7 +484,19 @@ class AbstractCloneTool(EditorTool):
         self.offsetChanged()
 
         if self.settings.reset_input_on_use.v:
-            _reset_clone_settings(self.settings)
+            self._reset_clone_settings()
+
+    def _reset_clone_settings(self):
+        self.settings.scale_factor.set(1)
+        self.settings.repeat_count.set(1)
+        self._reset_clone_offset()
+
+    def _reset_clone_offset(self):
+        self.settings.offset.set({"x": 0, "y": 0, "z": 0})
+
+        box = self.selectionBox()
+        if box != None:
+            self.destPoint = list(box.origin)
 
     cloneCameraDistance = 0
 
@@ -564,7 +571,7 @@ class AbstractCloneTool(EditorTool):
             self.previewRenderer.position = self.editor.renderer.position
             self.editor.addWorker(self.previewRenderer)
         else:
-            self.editor.toolbar.selectTool(-1)
+            self.editor.toolbar.selectTool(0)
 
     @property
     def canRotateLevel(self):
@@ -1023,14 +1030,11 @@ class ConstructionTool(AbstractCloneTool):
 
         return schematic
 
-    def reset_offset(self):
-        self.settings.offset.set({"x": 0, "y": 0, "z": 0})
-
     def toolSelected(self):
         if self.settings.reset_input_on_use.v:
-            _reset_clone_settings(self.settings)
+            self._reset_clone_settings()
         
-        self.reset_offset()
+        self._reset_clone_offset()
         self.editor.mouseLookOff()
 
         mods = pygame.key.get_mods()
@@ -1081,11 +1085,14 @@ class ConstructionTool(AbstractCloneTool):
             self.setupPreview()
             self.originalLevelSize = (self.level.Width, self.level.Height, self.level.Length)
             self.showPanel()
-            self.reset_offset()
+            self._reset_clone_offset()
             self.destPoint = None
             self.rescaleLevel()
             if self.settings.reset_input_on_use.v:
-                _reset_clone_settings(self.settings)
+                self._reset_clone_settings()
+
+            if not self.settings.place_immediately.v:
+                self.destPoint = None
             self.setupPreview()
 
     def selectionSize(self):
@@ -1108,7 +1115,7 @@ class ConstructionTool(AbstractCloneTool):
         if not box:
             return
 
-        self.reset_offset()
+        self._reset_clone_offset()
         
         AbstractCloneTool.mouseDown(self, evt, pos, direction)
 
