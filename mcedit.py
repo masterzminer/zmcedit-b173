@@ -618,7 +618,7 @@ class OptionsPanel(Dialog):
             "This setting may or may not fix mouse behavior depending on how the os handles the mouse. " \
             "With this disabled, no additional hack fix will be applied, and the mouse will move around the window while staying hidden.")
          
-        menuStarsRow = mceutils.CheckBoxLabel("Hide Menu Stars", ref=Settings.hide_menu_stars, invert=True,
+        menuStarsRow = mceutils.CheckBoxLabel("Hide Menu Stars", ref=Settings.hide_menu_stars,
             tooltipText="Hide the stars in the main menu")
         
         oldFileBrowserRow = mceutils.CheckBoxLabel("Old File Browser", ref=Settings.use_old_file_browser,
