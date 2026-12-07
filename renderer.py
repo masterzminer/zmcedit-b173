@@ -2712,11 +2712,12 @@ class MCRenderer(object):
         work = 0
 
         if self.level.containsChunk(*c):
-            cr = self.getChunkRenderer(c)
-            if self.viewingFrustum:
+            # For simplicity, only check the viewing frustum while in camera mode
+            if self.viewingFrustum and Settings.view_mode.v == "Camera":
                 if not self.viewingFrustum.visible([c[0] * 16 + 8, self.level.Height / 2, c[1] * 16 + 8, 1.0], self.level.Height / 2):
                     return
 
+            cr = self.getChunkRenderer(c)
             faceInfoCalculator = self.calcFacesForChunkRenderer(cr)
             try:
                 for result in faceInfoCalculator:
