@@ -124,6 +124,9 @@ def reload_filter_modules():
             # Give the module a friendly name, or use the given one if needed
             module._mcedit_name_display = module.displayName if hasattr(module, 'displayName') else (p.stem.capitalize())
 
+            # Track if this is a stock filter or not
+            module._filter_stock_path = f"Stock Filter: {module._mcedit_name_display}" if str(filters_dir) == str(directories.STOCK_FILTERS) else None
+
             # Track the module
             all_modules.append(module)
 
@@ -147,6 +150,11 @@ def reload_filter_modules():
     ALL_FILTER_MODULES.update(filter_modules)
 
     log.debug(f"Reloaded {len(filter_modules)} filters")
+
+
+def _filter_path_identify(module):
+    """Function to get a string for how the filter should be identifies regarding its path"""
+    return module._filter_stock_path or module._filter_file_path
 
 
 def reload_filters():
@@ -386,7 +394,7 @@ class FilterToolPanel(Panel):
         tool = self.tool
         
         hidden_filter_paths = HiddenFilters.get_list()
-        enabled_filters = [id for id in tool.filter_identifiers if ALL_FILTER_MODULES[id]._filter_file_path not in hidden_filter_paths]
+        enabled_filters = [id for id in tool.filter_identifiers if _filter_path_identify(ALL_FILTER_MODULES[id]) not in hidden_filter_paths]
 
         select_row = Row((
             self.build_reload_button(),
@@ -756,8 +764,7 @@ class FilterConfigModal(Dialog):
         # Setup rows of the table
         def build_row(i):
             title = filter_modules[i]._mcedit_name_display
-            path = filter_modules[i]._filter_file_path
-            path = filter_modules[i]._filter_file_path
+            path = _filter_path_identify(filter_modules[i])
             max_path = 40
             if len(path) > max_path:
                 path = f"...{path[-max_path:]}"
@@ -776,7 +783,7 @@ class FilterConfigModal(Dialog):
         class EnabledRef:
             def __init__(e_self, m):
                 e_self.module = m
-                e_self.key = m._filter_file_path
+                e_self.key = _filter_path_identify(m)
                 e_self.hidden = e_self.key in hidden_filter_paths
                 e_self.update_enabled_map()
 
@@ -803,7 +810,6 @@ class FilterConfigModal(Dialog):
         def draw_block_table_cell(surf, i, data, cell_rect, column):
             # For the hide row, instead, draw depending on if the filter is hidden or not
             if data == "hide":
-                r = self.refs[i]
                 draw_table_cell(surf, i, "X" if self.refs[i].get() else "", cell_rect, column)
             # Draw the normal content for the other columns
             else:
