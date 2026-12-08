@@ -29,7 +29,7 @@ def error(*values: object, hide_traceback = False):
         _log_at(traceback.format_exc(), level=LogLevel.ERROR)
 
 
-def _log_at(*values: object, level: LogLevel):
+def _log_at(values: object, level: LogLevel):
     pass
     # Skip if too low level of logging
     if level.value < LOG_LEVEL.value:
@@ -37,7 +37,7 @@ def _log_at(*values: object, level: LogLevel):
 
     _logger.log(
         # Log value
-        msg=" ".join(map(str, values)),
+        msg=" ".join(map(str, values) if isinstance(values, (list, tuple)) else str(values)),
         # Always using info for the built in log level, using a custom level instead
         level=logging.INFO,
         # Add the custom level
