@@ -176,7 +176,8 @@ class Texture(object):
 
     def delete(self):
         if self._texID is not None:
-            GL.glDeleteTextures(self._texID)
+            # Explicitly tell OpenGL that this is deleting one texture
+            GL.glDeleteTextures(1, [int(self._texID)])
 
     def bind(self):
         GL.glBindTexture(GL.GL_TEXTURE_2D, self._texID)

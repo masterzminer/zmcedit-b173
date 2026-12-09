@@ -1,5 +1,3 @@
-Fix "No array-type handler for type numpy.uintc"
-
 make release 1.0
 
 
