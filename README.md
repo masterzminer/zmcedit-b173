@@ -36,6 +36,9 @@ I have no plans to support and or make fixes for Mac.
 
 To build from source
 1. Ensure you have python3 installed
+    - This port was built with python 3.12.3 as if this commit
+    - More recent versions may or may not also work
+    - I had issues trying to use 3.14 on Windows
 2. Clone this repo
 3. Run `python3 install.py`
 4. This creates a virtual environment

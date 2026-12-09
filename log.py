@@ -26,7 +26,7 @@ def warn(*values: object):
 def error(*values: object, hide_traceback = False):
     _log_at(values, level=LogLevel.ERROR)
     if not hide_traceback:
-        _log_at(traceback.format_exc(), level=LogLevel.ERROR)
+        _log_at([traceback.format_exc()], level=LogLevel.ERROR)
 
 
 def _log_at(values: object, level: LogLevel):
