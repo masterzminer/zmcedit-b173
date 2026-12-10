@@ -1,7 +1,3 @@
-make release 1.0
-
-
-
 Brush
     Add an option to not repeat brush regions in the same stroke, i.e. two replace operations with noise will not try to replace the same block multiple times in the same brush stroke
     Add presets
