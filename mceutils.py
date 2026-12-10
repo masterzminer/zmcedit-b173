@@ -19,33 +19,39 @@ Exception catching, some basic box drawing, texture pack loading, oddball UI ele
 """
 
 
-from albow.controls import ValueDisplay
-from albow import alert, ask, Button, Column, Label, root, Row, ValueButton, Widget
 from io import BytesIO
 from datetime import datetime
 import numpy as np
 from OpenGL import GL
-from pygame import display, image, Surface
-import pymclevel
-import traceback
+from pygame import display
 from PIL import Image
 import directories
-from albow import FloatField, IntField, TextField
 from mcplatform import os_ops, askSaveFolder
 from config import LastDir, Settings
-from albow.controls import ControlRef
 import log
+import functools
+
+from albow.controls import ValueDisplay, ValueButton, AttrRef
+from albow.layout import Column, Row
+from albow.dialogs import alert, Label
+from albow.widget import Widget
+from albow.controls import ControlRef, Button, CheckBox
+from albow.fields import FloatField, IntField, TextField
+from albow.root import Cancel
+from albow.menu import Menu
+
+from pymclevel.faces import Face
 
 
 def alertException(func):
     def _alertException(*args, **kw):
         try:
             return func(*args, **kw)
-        except root.Cancel:
+        except Cancel:
             alert("Canceled.")
         except Exception as e:
-            ask("Error during {0}: {1!r}".format(func, e)[:1000], ["Okay"], default=0, cancel=0)
-            traceback.print_exc()
+            log.error(f"Error during {func}")
+            raise e
 
     return _alertException
 
@@ -54,7 +60,7 @@ def drawFace(box, face, type=GL.GL_QUADS):
     x, y, z, = box.origin
     x2, y2, z2 = box.maximum
 
-    if face == pymclevel.faces.FaceXDecreasing:
+    if face == Face.XDecreasing:
 
         faceVertices = np.array(
             (x, y2, z2,
@@ -63,7 +69,7 @@ def drawFace(box, face, type=GL.GL_QUADS):
             x, y, z2,
             ), dtype='f4')
 
-    elif face == pymclevel.faces.FaceXIncreasing:
+    elif face == Face.XIncreasing:
 
         faceVertices = np.array(
             (x2, y, z2,
@@ -72,7 +78,7 @@ def drawFace(box, face, type=GL.GL_QUADS):
             x2, y2, z2,
             ), dtype='f4')
 
-    elif face == pymclevel.faces.FaceYDecreasing:
+    elif face == Face.YDecreasing:
         faceVertices = np.array(
             (x2, y, z2,
             x, y, z2,
@@ -80,7 +86,7 @@ def drawFace(box, face, type=GL.GL_QUADS):
             x2, y, z,
             ), dtype='f4')
 
-    elif face == pymclevel.faces.FaceYIncreasing:
+    elif face == Face.YIncreasing:
         faceVertices = np.array(
             (x2, y2, z,
             x, y2, z,
@@ -88,7 +94,7 @@ def drawFace(box, face, type=GL.GL_QUADS):
             x2, y2, z2,
             ), dtype='f4')
 
-    elif face == pymclevel.faces.FaceZDecreasing:
+    elif face == Face.ZDecreasing:
         faceVertices = np.array(
             (x, y, z,
             x, y2, z,
@@ -96,7 +102,7 @@ def drawFace(box, face, type=GL.GL_QUADS):
             x2, y, z,
             ), dtype='f4')
 
-    elif face == pymclevel.faces.FaceZIncreasing:
+    elif face == Face.ZIncreasing:
         faceVertices = np.array(
             (x2, y, z2,
             x2, y2, z2,
@@ -104,7 +110,7 @@ def drawFace(box, face, type=GL.GL_QUADS):
             x, y, z2,
             ), dtype='f4')
 
-    faceVertices.shape = (4, 3)
+    faceVertices = faceVertices.reshape(4, 3)
     dim = face >> 1
     dims = [0, 1, 2]
     dims.remove(dim)
@@ -113,7 +119,7 @@ def drawFace(box, face, type=GL.GL_QUADS):
         faceVertices[:, dims],
         dtype='f4'
     ).flatten()
-    faceVertices.shape = (12,)
+    faceVertices = faceVertices.reshape(12)
 
     texVertices *= 16
     GL.glEnableClientState(GL.GL_TEXTURE_COORD_ARRAY)
@@ -419,10 +425,6 @@ class HotkeyColumn(Widget):
         self.add(commandRow)
         self.shrink_wrap()
 
-
-from albow import CheckBox, AttrRef, Menu
-
-
 class MenuButton(Button):
     def __init__(self, title, choices, **kw):
         Button.__init__(self, title, **kw)
@@ -680,10 +682,3 @@ class FilterControls(Column):
 
     def open_filters_folder(self):
         os_ops.open_file(LastDir.filter.v)
-
-
-
-from glutils import DisplayList
-
-import functools
-

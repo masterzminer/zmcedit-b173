@@ -49,15 +49,16 @@ from depths import DepthOffset
 from glutils import gl, Texture
 import numpy as np
 from OpenGL import GL
-import pymclevel
-from pymclevel.material import materials
 import sys
 from functools import reduce
 import traceback
-from pymclevel.level import FakeChunk
-import pymclevel.faces as Faces
 
+from pymclevel.material import materials
+from pymclevel.level import FakeChunk, EntityLevel, ChunkBase, MCLevel
+from pymclevel.entity import TileEntity, Entity
+from pymclevel.faces import Face
 from pymclevel.box import BoundingBox
+from pymclevel.infiniteworld import ZeroChunk, ChunkNotPresent, ChunkMalformed, MCChunk, MCBetaLevel
 
 from config import Settings
 import log
@@ -75,10 +76,9 @@ def chunkMarkers(chunkSet):
         cz &= ~size
         return [(cx, cz), (cx + size, cz), (cx + size, cz + size), (cx, cz + size)]
 
-    # lastsize = 6
     size = 1
     while True:
-        nextsize = size << 1
+        next_size = size << 1
         chunkSet = set(chunkSet)
         while len(chunkSet):
             cx, cz = chunkSet.pop()
@@ -86,7 +86,7 @@ def chunkMarkers(chunkSet):
             o = all4(cx, cz)
             others = set(o).intersection(chunkSet)
             if len(others) == 4:
-                sizedChunks[nextsize].append(o[0])
+                sizedChunks[next_size].append(o[0])
                 for c in others:
                     chunkSet.discard(c)
             else:
@@ -94,9 +94,9 @@ def chunkMarkers(chunkSet):
                     sizedChunks[size].append(c)
                     chunkSet.discard(c)
 
-        if len(sizedChunks[nextsize]):
-            chunkSet = set(sizedChunks[nextsize])
-            sizedChunks[nextsize] = []
+        if len(sizedChunks[next_size]):
+            chunkSet = set(sizedChunks[next_size])
+            sizedChunks[next_size] = []
             size <<= 1
         else:
             break
@@ -104,8 +104,8 @@ def chunkMarkers(chunkSet):
 
 
 class ChunkRenderer(object):
-    maxlod = 2
-    minlod = 0
+    max_lod = 2
+    min_lod = 0
 
     def __init__(self, renderer: MCRenderer, chunkPosition):
         self.renderer: MCRenderer = renderer
@@ -116,19 +116,19 @@ class ChunkRenderer(object):
 
         self.chunkPosition = chunkPosition
         self.bufferSize = 0
-        self.renderstateLists = None
+        self.render_state_lists = None
 
     def forgetDisplayLists(self, states=None):
-        if self.renderstateLists is not None:
-            for k in states or self.renderstateLists.keys():
-                a = self.renderstateLists.get(k, [])
+        if self.render_state_lists is not None:
+            for k in states or self.render_state_lists.keys():
+                a = self.render_state_lists.get(k, [])
                 for i in a:
                     gl.glDeleteLists(i, 1)
 
             if states:
-                del self.renderstateLists[states]
+                del self.render_state_lists[states]
             else:
-                self.renderstateLists = None
+                self.render_state_lists = None
 
             self.needsRedisplay = True
             self.renderer.discardMasterList()
@@ -158,13 +158,13 @@ class ChunkRenderer(object):
                 continue
 
             l = blockRenderer.makeArrayList(self.chunkPosition, self.needsBlockRedraw and Settings.show_chunk_redraw.v)
-            lists[blockRenderer.renderstate].append(l)
+            lists[blockRenderer.render_state].append(l)
 
         if not (Settings.show_chunk_redraw.v and self.needsBlockRedraw):
             GL.glDisableClientState(GL.GL_COLOR_ARRAY)
 
         self.needsRedisplay = False
-        self.renderstateLists = lists
+        self.render_state_lists = lists
 
     @property
     def needsBlockRedraw(self):
@@ -188,16 +188,16 @@ class ChunkRenderer(object):
                 self.needsRedisplay = True
 
     def calcFaces(self):
-        minlod = self.renderer.detailLevelForChunk(self.chunkPosition)
+        min_lod = self.renderer.detailLevelForChunk(self.chunkPosition)
 
-        minlod = min(minlod, self.maxlod)
-        if self.detailLevel != minlod:
+        min_lod = min(min_lod, self.max_lod)
+        if self.detailLevel != min_lod:
             self.forgetDisplayLists()
-            self.detailLevel = minlod
+            self.detailLevel = min_lod
             self.invalidLayers.add(Layer.Blocks)
 
             # discard the standard detail renderers
-            if minlod > 0:
+            if min_lod > 0:
                 blockRenderers = []
                 for br in self.blockRenderers:
                     if br.detailLevels != (0,):
@@ -356,7 +356,7 @@ class ChunkCalculator (object):
         def release(self):
             GL.glDisable(GL.GL_ALPHA_TEST)
 
-    class _renderstateAlphaBlend(object):
+    class _RenderStateAlphaBlend(object):
         @classmethod
         def bind(self):
             GL.glEnable(GL.GL_BLEND)
@@ -365,24 +365,22 @@ class ChunkCalculator (object):
         def release(self):
             GL.glDisable(GL.GL_BLEND)
 
-    class renderStateWater(_renderstateAlphaBlend):
+    class renderStateWater(_RenderStateAlphaBlend):
         pass
 
-    class renderStateIce(_renderstateAlphaBlend):
+    class renderStateIce(_RenderStateAlphaBlend):
         pass
 
     class renderStateEntity(object):
         @classmethod
         def bind(self):
             GL.glDisable(GL.GL_DEPTH_TEST)
-            # GL.glDisable(GL.GL_CULL_FACE)
             GL.glDisable(GL.GL_TEXTURE_2D)
             GL.glEnable(GL.GL_BLEND)
 
         @classmethod
         def release(self):
             GL.glEnable(GL.GL_DEPTH_TEST)
-            # GL.glEnable(GL.GL_CULL_FACE)
             GL.glEnable(GL.GL_TEXTURE_2D)
             GL.glDisable(GL.GL_BLEND)
 
@@ -552,20 +550,20 @@ class ChunkCalculator (object):
 
         neighboringChunks = {}
         # Go through each of the 4 horizontal directions
-        for dir, dx, dz in ((Faces.FaceXDecreasing, -1, 0),
-                            (Faces.FaceXIncreasing, 1, 0),
-                            (Faces.FaceZDecreasing, 0, -1),
-                            (Faces.FaceZIncreasing, 0, 1)):
+        for dir, dx, dz in ((Face.XDecreasing, -1, 0),
+                            (Face.XIncreasing, 1, 0),
+                            (Face.ZDecreasing, 0, -1),
+                            (Face.ZIncreasing, 0, 1)):
             # If the chunk next to the given chunk doesn't exist, then there will be an empty chunk "next" to it
             if not level.containsChunk(cx + dx, cz + dz):
-                neighboringChunks[dir] = pymclevel.infiniteworld.ZeroChunk(level.Height)
+                neighboringChunks[dir] = ZeroChunk(level.Height)
             else:
                 try:
                     # Set the chunk for that direction 
                     neighboringChunks[dir] = level.getChunk(cx + dx, cz + dz)
-                except (pymclevel.mclevelbase.ChunkNotPresent, pymclevel.mclevelbase.ChunkMalformed):
+                except (ChunkNotPresent, ChunkMalformed):
                     # If there are any issues in getting the chunk, fall back to an empty chunk
-                    neighboringChunks[dir] = pymclevel.infiniteworld.ZeroChunk(level.Height)
+                    neighboringChunks[dir] = ZeroChunk(level.Height)
         return neighboringChunks
 
     def getAreaBlocks(self, chunk, neighboringChunks):
@@ -584,10 +582,10 @@ class ChunkCalculator (object):
         # Copy the blocks of the given chunk into the areaBlocks, offset by one, leaving a one block edge around the chunk
         areaBlocks[1:-1, 1:-1, 1:-1] = chunk.Blocks
         # Copy the edge of each chunk next to the given chunk into the areaBlocks
-        areaBlocks[:1, 1:-1, 1:-1] = neighboringChunks[pymclevel.faces.FaceXDecreasing].Blocks[-1:, :chunkLength, :chunkHeight]
-        areaBlocks[-1:, 1:-1, 1:-1] = neighboringChunks[pymclevel.faces.FaceXIncreasing].Blocks[:1, :chunkLength, :chunkHeight]
-        areaBlocks[1:-1, :1, 1:-1] = neighboringChunks[pymclevel.faces.FaceZDecreasing].Blocks[:chunkWidth, -1:, :chunkHeight]
-        areaBlocks[1:-1, -1:, 1:-1] = neighboringChunks[pymclevel.faces.FaceZIncreasing].Blocks[:chunkWidth, :1, :chunkHeight]
+        areaBlocks[:1, 1:-1, 1:-1] = neighboringChunks[Face.XDecreasing].Blocks[-1:, :chunkLength, :chunkHeight]
+        areaBlocks[-1:, 1:-1, 1:-1] = neighboringChunks[Face.XIncreasing].Blocks[:1, :chunkLength, :chunkHeight]
+        areaBlocks[1:-1, :1, 1:-1] = neighboringChunks[Face.ZDecreasing].Blocks[:chunkWidth, -1:, :chunkHeight]
+        areaBlocks[1:-1, -1:, 1:-1] = neighboringChunks[Face.ZIncreasing].Blocks[:chunkWidth, :1, :chunkHeight]
         return areaBlocks
 
     def getFacingBlockIndices(self, areaBlockMats):
@@ -601,18 +599,18 @@ class ChunkCalculator (object):
 
         exposedFacesX = (areaBlockMats[:-1, 1:-1, 1:-1] != areaBlockMats[1:, 1:-1, 1:-1])
 
-        facingBlockIndices[pymclevel.faces.FaceXDecreasing] = exposedFacesX[:-1]
-        facingBlockIndices[pymclevel.faces.FaceXIncreasing] = exposedFacesX[1:]
+        facingBlockIndices[Face.XDecreasing] = exposedFacesX[:-1]
+        facingBlockIndices[Face.XIncreasing] = exposedFacesX[1:]
 
         exposedFacesZ = (areaBlockMats[1:-1, :-1, 1:-1] != areaBlockMats[1:-1, 1:, 1:-1])
 
-        facingBlockIndices[pymclevel.faces.FaceZDecreasing] = exposedFacesZ[:, :-1]
-        facingBlockIndices[pymclevel.faces.FaceZIncreasing] = exposedFacesZ[:, 1:]
+        facingBlockIndices[Face.ZDecreasing] = exposedFacesZ[:, :-1]
+        facingBlockIndices[Face.ZIncreasing] = exposedFacesZ[:, 1:]
 
         exposedFacesY = (areaBlockMats[1:-1, 1:-1, :-1] != areaBlockMats[1:-1, 1:-1, 1:])
 
-        facingBlockIndices[pymclevel.faces.FaceYDecreasing] = exposedFacesY[:, :, :-1]
-        facingBlockIndices[pymclevel.faces.FaceYIncreasing] = exposedFacesY[:, :, 1:]
+        facingBlockIndices[Face.YDecreasing] = exposedFacesY[:, :, :-1]
+        facingBlockIndices[Face.YIncreasing] = exposedFacesY[:, :, 1:]
         return facingBlockIndices
 
     def getAreaBlockLights(self, chunk, neighboringChunks):
@@ -642,22 +640,22 @@ class ChunkCalculator (object):
         areaBlockLights[1:-1, 1:-1, 1:-1] = finalLight
 
         # For each of the 4 directions at the edges of the chunk, use the maximum of either the computed skylight or block light at each of those positions
-        nc = neighboringChunks[pymclevel.faces.FaceXDecreasing]
+        nc = neighboringChunks[Face.XDecreasing]
         np.maximum(nc.SkyLight[-1:, :chunkLength, :chunkHeight],
                 nc.BlockLight[-1:, :chunkLength, :chunkHeight],
                 areaBlockLights[0:1, 1:-1, 1:-1])
 
-        nc = neighboringChunks[pymclevel.faces.FaceXIncreasing]
+        nc = neighboringChunks[Face.XIncreasing]
         np.maximum(nc.SkyLight[:1, :chunkLength, :chunkHeight],
                 nc.BlockLight[:1, :chunkLength, :chunkHeight],
                 areaBlockLights[-1:, 1:-1, 1:-1])
 
-        nc = neighboringChunks[pymclevel.faces.FaceZDecreasing]
+        nc = neighboringChunks[Face.ZDecreasing]
         np.maximum(nc.SkyLight[:chunkWidth, -1:, :chunkHeight],
                 nc.BlockLight[:chunkWidth, -1:, :chunkHeight],
                 areaBlockLights[1:-1, 0:1, 1:-1])
 
-        nc = neighboringChunks[pymclevel.faces.FaceZIncreasing]
+        nc = neighboringChunks[Face.ZIncreasing]
         np.maximum(nc.SkyLight[:chunkWidth, :1, :chunkHeight],
                 nc.BlockLight[:chunkWidth, :1, :chunkHeight],
                 areaBlockLights[1:-1, -1:, 1:-1])
@@ -842,17 +840,17 @@ class BlockRenderer(object):
     detailLevels = (0,)
     layer = Layer.Blocks
     directionOffsets = {
-        pymclevel.faces.FaceXDecreasing: np.s_[:-2, 1:-1, 1:-1],
-        pymclevel.faces.FaceXIncreasing: np.s_[2:, 1:-1, 1:-1],
-        pymclevel.faces.FaceYDecreasing: np.s_[1:-1, 1:-1, :-2],
-        pymclevel.faces.FaceYIncreasing: np.s_[1:-1, 1:-1, 2:],
-        pymclevel.faces.FaceZDecreasing: np.s_[1:-1, :-2, 1:-1],
-        pymclevel.faces.FaceZIncreasing: np.s_[1:-1, 2:, 1:-1],
+        Face.XDecreasing: np.s_[:-2, 1:-1, 1:-1],
+        Face.XIncreasing: np.s_[2:, 1:-1, 1:-1],
+        Face.YDecreasing: np.s_[1:-1, 1:-1, :-2],
+        Face.YIncreasing: np.s_[1:-1, 1:-1, 2:],
+        Face.ZDecreasing: np.s_[1:-1, :-2, 1:-1],
+        Face.ZIncreasing: np.s_[1:-1, 2:, 1:-1],
     }
     """
     Maps each direction to the relevant blocks of a block selection expanded by 1 block on all axes?
     """
-    renderstate = ChunkCalculator.renderStateAlphaTest
+    render_state = ChunkCalculator.renderStateAlphaTest
 
     def __init__(self, cc):
         self.makeTemplate = cc.makeTemplate
@@ -939,7 +937,7 @@ class BlockRenderer(object):
 
 
 class EntityRendererGeneric(BlockRenderer):
-    renderstate = ChunkCalculator.renderStateEntity
+    render_state = ChunkCalculator.renderStateEntity
     detailLevels = (0, 1, 2)
 
     def drawFaceVertices(self, buf):
@@ -980,21 +978,21 @@ class EntityRendererGeneric(BlockRenderer):
             vertexArray.view('uint8')[_RGBA] = colors
             vertexArray[_XYZ] = positions[:, np.newaxis, np.newaxis, :]
             vertexArray[_XYZ] += faceVertexTemplates[_XYZ]
-            vertexArray.shape = (len(positions) * 6, 4, 6)
+            vertexArray = vertexArray.reshape(len(positions) * 6, 4, 6)
         return vertexArray
 
 
 class TileEntityRenderer(EntityRendererGeneric):
     layer = Layer.TileEntities
 
-    def makeChunkVertices(self, chunk: pymclevel.EntityLevel):
+    def makeChunkVertices(self, chunk: EntityLevel):
         tilePositions = []
         for i, ent in enumerate(chunk.TileEntities):
             if i % 10 == 0:
                 yield
             if not 'x' in ent:
                 continue
-            tilePositions.append(pymclevel.TileEntity.pos(ent))
+            tilePositions.append(TileEntity.pos(ent))
         tiles = self._computeVertices(tilePositions, (0xff, 0xff, 0x33, 0x44), chunkPosition=chunk.chunkPosition)
         yield
         self.vertexArrays = [tiles]
@@ -1008,7 +1006,7 @@ class MonsterRenderer(BaseEntityRenderer):
     layer = Layer.Entities
     notMonsters = set(["Item", "XPOrb", "Painting"])
 
-    def makeChunkVertices(self, chunk: pymclevel.EntityLevel):
+    def makeChunkVertices(self, chunk: EntityLevel):
         monsterPositions = []
         for i, ent in enumerate(chunk.Entities):
             if i % 10 == 0:
@@ -1017,7 +1015,7 @@ class MonsterRenderer(BaseEntityRenderer):
             if id in self.notMonsters:
                 continue
 
-            monsterPositions.append(pymclevel.Entity.pos(ent))
+            monsterPositions.append(Entity.pos(ent))
 
         monsters = self._computeVertices(monsterPositions,
                                          (0xff, 0x22, 0x22, 0x44),
@@ -1028,14 +1026,14 @@ class MonsterRenderer(BaseEntityRenderer):
 
 
 class EntityRenderer(BaseEntityRenderer):
-    def makeChunkVertices(self, chunk: pymclevel.EntityLevel):
+    def makeChunkVertices(self, chunk: EntityLevel):
         yield
 
 
 class ItemRenderer(BaseEntityRenderer):
     layer = Layer.Items
 
-    def makeChunkVertices(self, chunk: pymclevel.EntityLevel):
+    def makeChunkVertices(self, chunk: EntityLevel):
         entityPositions = []
         entityColors = []
         colorMap = {
@@ -1050,7 +1048,7 @@ class ItemRenderer(BaseEntityRenderer):
             if color is None:
                 continue
 
-            entityPositions.append(pymclevel.Entity.pos(ent))
+            entityPositions.append(Entity.pos(ent))
             entityColors.append(color)
 
         entities = self._computeVertices(entityPositions, np.array(entityColors, dtype='uint8')[:, np.newaxis, np.newaxis], offset=True, chunkPosition=chunk.chunkPosition)
@@ -1061,7 +1059,7 @@ class ItemRenderer(BaseEntityRenderer):
 class TileTicksRenderer(EntityRendererGeneric):
     layer = Layer.TileTicks
 
-    def makeChunkVertices(self, chunk: pymclevel.MCChunk):
+    def makeChunkVertices(self, chunk: MCChunk):
         chunk.decompress()
         if chunk.root_tag and "Level" in chunk.root_tag and "TileTicks" in chunk.root_tag["Level"]:
             ticks = chunk.root_tag["Level"]["TileTicks"]
@@ -1092,7 +1090,6 @@ class TerrainPopulatedRenderer(EntityRendererGeneric):
 
         GL.glDepthMask(False)
 
-        # GL.glDrawArrays(GL.GL_QUADS, 0, len(buf) * 4)
         GL.glDisable(GL.GL_CULL_FACE)
 
         with gl.glEnable(GL.GL_DEPTH_TEST):
@@ -1111,27 +1108,27 @@ class TerrainPopulatedRenderer(EntityRendererGeneric):
 
         GL.glPolygonMode(GL.GL_FRONT_AND_BACK, GL.GL_FILL)
         GL.glDepthMask(True)
-#
+
 
     def makeChunkVertices(self, chunk):
         chunk.decompress()
         neighbors = self.chunkCalculator.getNeighboringChunks(chunk)
 
-        def getpop(ch):
+        def get_pop(ch):
             return getattr(ch, "TerrainPopulated", True)
 
-        pop = getpop(chunk)
+        pop = get_pop(chunk)
         yield
         if pop:
             return
 
         visibleFaces = [
-            getpop(neighbors[pymclevel.faces.FaceXIncreasing]),
-            getpop(neighbors[pymclevel.faces.FaceXDecreasing]),
+            get_pop(neighbors[Face.XIncreasing]),
+            get_pop(neighbors[Face.XDecreasing]),
             True,
             True,
-            getpop(neighbors[pymclevel.faces.FaceZIncreasing]),
-            getpop(neighbors[pymclevel.faces.FaceZDecreasing]),
+            get_pop(neighbors[Face.ZIncreasing]),
+            get_pop(neighbors[Face.ZDecreasing]),
         ]
         visibleFaces = np.array(visibleFaces, dtype='bool')
         verts = self.vertexTemplate[visibleFaces]
@@ -1141,7 +1138,7 @@ class TerrainPopulatedRenderer(EntityRendererGeneric):
 
 
 class LowDetailBlockRenderer(BlockRenderer):
-    renderstate = ChunkCalculator.renderStateLowDetail
+    render_state = ChunkCalculator.renderStateLowDetail
     detailLevels = (1,)
 
     def drawFaceVertices(self, buf):
@@ -1156,10 +1153,9 @@ class LowDetailBlockRenderer(BlockRenderer):
         GL.glDrawArrays(GL.GL_QUADS, 0, len(buf) * 4)
         GL.glEnableClientState(GL.GL_TEXTURE_COORD_ARRAY)
 
-    def makeChunkVertices(self, ch: pymclevel.ChunkBase):
+    def makeChunkVertices(self, ch: ChunkBase):
         step: int = 1
 
-        level = ch.world
         vertexArrays = []
         blocks = ch.Blocks
         heightMap = ch.HeightMap
@@ -1225,7 +1221,7 @@ class LowDetailBlockRenderer(BlockRenderer):
 
             va0 = np.array(vertexArray)
 
-            va0[..., :3] += faceVertexTemplates[pymclevel.faces.FaceYIncreasing, ..., :3]
+            va0[..., :3] += faceVertexTemplates[Face.YIncreasing, ..., :3]
 
             over_mask = over_blocks > 0
             flat_colors[over_mask] = materials.flatColors[:, 0][over_blocks[over_mask]][:, np.newaxis]
@@ -1246,7 +1242,7 @@ class LowDetailBlockRenderer(BlockRenderer):
                 return
 
             va1 = np.array(vertexArray)
-            va1[..., :3] += faceVertexTemplates[pymclevel.faces.FaceXIncreasing, ..., :3]
+            va1[..., :3] += faceVertexTemplates[Face.XIncreasing, ..., :3]
 
             va1[_XYZ][:, (0, 1), 1] = depths[nonAirBlocks].ravel()[:, np.newaxis]  # stretch to floor
             va1[_XYZ][:, (1, 2), 0] -= 1.0  # turn diagonally
@@ -1259,9 +1255,9 @@ class LowDetailBlockRenderer(BlockRenderer):
             flat_colors = (flat_colors * 0.8).astype(np.uint8)
 
             va1.view('uint8')[_RGBA] = flat_colors
-            grassmask = topBlocks[nonAirBlocks] == 2
+            grass_mask = topBlocks[nonAirBlocks] == 2
             # color grass sides with dirt's color
-            va1.view('uint8')[_RGBA][grassmask] = materials.flatColors[:, 0][[3]][:, np.newaxis]
+            va1.view('uint8')[_RGBA][grass_mask] = materials.flatColors[:, 0][[3]][:, np.newaxis]
 
             va2 = np.array(va1)
             va2[_XYZ][:, (1, 2), 0] += step
@@ -1277,7 +1273,7 @@ class OverheadBlockRenderer(LowDetailBlockRenderer):
 
 
 class GenericBlockRenderer(BlockRenderer):
-    renderstate = ChunkCalculator.renderStateAlphaTest
+    render_state = ChunkCalculator.renderStateAlphaTest
 
     materialIndex = 1
 
@@ -1331,7 +1327,7 @@ class GenericBlockRenderer(BlockRenderer):
 
             def setColors():
                 vertexArray.view('uint8')[_RGB] *= getBlockLight()[..., np.newaxis, np.newaxis]
-                if direction == pymclevel.faces.FaceYIncreasing:
+                if direction == Face.YIncreasing:
                     setGrassColors()
 
             setColors()
@@ -1350,7 +1346,7 @@ class LeafBlockRenderer(BlockRenderer):
     blocktypes = [18]
 
     @property
-    def renderstate(self):
+    def render_state(self):
         if Settings.fast_leaves.v:
             return ChunkCalculator.renderStatePlain
         else:
@@ -1418,7 +1414,7 @@ class PlantBlockRenderer(BlockRenderer):
 
         return blocktypes
 
-    renderstate = ChunkCalculator.renderStateAlphaTest
+    render_state = ChunkCalculator.renderStateAlphaTest
 
     def makePlantVertices(self, facingBlockIndices, blocks, blockMaterials, blockData, areaBlockLights, texMap):
         arrays = []
@@ -1436,18 +1432,18 @@ class PlantBlockRenderer(BlockRenderer):
 
         colorize = (theseBlocks == materials.TallGrass.ID) & (bdata != 0)
 
-        for direction in (pymclevel.faces.FaceXIncreasing, pymclevel.faces.FaceXDecreasing, pymclevel.faces.FaceZIncreasing, pymclevel.faces.FaceZDecreasing):
+        for direction in (Face.XIncreasing, Face.XDecreasing, Face.ZIncreasing, Face.ZDecreasing):
             vertexArray = self.makeTemplate(direction, blockIndices)
             if not len(vertexArray):
                 return
 
-            if direction == pymclevel.faces.FaceXIncreasing:
+            if direction == Face.XIncreasing:
                 vertexArray[_XYZ][..., 1:3, 0] -= 1
-            if direction == pymclevel.faces.FaceXDecreasing:
+            if direction == Face.XDecreasing:
                 vertexArray[_XYZ][..., 1:3, 0] += 1
-            if direction == pymclevel.faces.FaceZIncreasing:
+            if direction == Face.ZIncreasing:
                 vertexArray[_XYZ][..., 1:3, 2] -= 1
-            if direction == pymclevel.faces.FaceZDecreasing:
+            if direction == Face.ZDecreasing:
                 vertexArray[_XYZ][..., 1:3, 2] += 1
 
             vertexArray[_ST] += texes[:, np.newaxis, 0:2]
@@ -1467,7 +1463,7 @@ class PlantBlockRenderer(BlockRenderer):
 
 class TorchBlockRenderer(BlockRenderer):
     blocktypes = [50, 75, 76]
-    renderstate = ChunkCalculator.renderStateAlphaTest
+    render_state = ChunkCalculator.renderStateAlphaTest
     torchOffsetsStraight = [
         [  # FaceXIncreasing
             (-7 / 16., 0, 0),
@@ -1608,9 +1604,9 @@ class TorchBlockRenderer(BlockRenderer):
 
             vertexArray.view('uint8')[_RGBA] = 0xff
             vertexArray[_XYZ] += torchOffsets[:, direction]
-            if direction == pymclevel.faces.FaceYIncreasing:
+            if direction == Face.YIncreasing:
                 vertexArray[_ST] = self.upCoords
-            if direction == pymclevel.faces.FaceYDecreasing:
+            if direction == Face.YDecreasing:
                 vertexArray[_ST] = self.downCoords
             vertexArray[_ST] += texes[:, np.newaxis, direction]
             arrays.append(vertexArray)
@@ -1622,7 +1618,7 @@ class TorchBlockRenderer(BlockRenderer):
 
 class RailBlockRenderer(BlockRenderer):
     blocktypes = [materials.Rail.ID, materials.PoweredRail.ID, materials.DetectorRail.ID]
-    renderstate = ChunkCalculator.renderStateAlphaTest
+    render_state = ChunkCalculator.renderStateAlphaTest
 
     railTextures = np.array([
         [(0, 128), (0, 144), (16, 144), (16, 128)],  # east-west
@@ -1671,13 +1667,13 @@ class RailBlockRenderer(BlockRenderer):
     ], dtype='float32')
 
     def makeRailVertices(self, facingBlockIndices, blocks, blockMaterials, blockData, areaBlockLights, texMap):
-        direction = pymclevel.faces.FaceYIncreasing
+        direction = Face.YIncreasing
         blockIndices = self.getMaterialIndices(blockMaterials)
         yield
 
         bdata = blockData[blockIndices]
         railBlocks = blocks[blockIndices]
-        tex = texMap(railBlocks, bdata, pymclevel.faces.FaceYIncreasing)[:, np.newaxis, :]
+        tex = texMap(railBlocks, bdata, Face.YIncreasing)[:, np.newaxis, :]
 
         # disable 'powered' or 'pressed' bit for powered and detector rails
         bdata[railBlocks != materials.Rail.ID] &= 0xF7
@@ -1732,7 +1728,7 @@ class LadderBlockRenderer(BlockRenderer):
         yield
         bdata = blockData[blockIndices]
 
-        vertexArray = self.makeTemplate(pymclevel.faces.FaceYIncreasing, blockIndices)
+        vertexArray = self.makeTemplate(Face.YIncreasing, blockIndices)
         if not len(vertexArray):
             return
 
@@ -1757,7 +1753,7 @@ class SnowBlockRenderer(BlockRenderer):
         yield
         for direction, exposedFaceIndices in enumerate(facingBlockIndices):
 
-            if direction != pymclevel.faces.FaceYIncreasing:
+            if direction != Face.YIncreasing:
                 blockIndices = snowIndices & exposedFaceIndices
             else:
                 blockIndices = snowIndices
@@ -1772,10 +1768,10 @@ class SnowBlockRenderer(BlockRenderer):
             vertexArray[_ST] += texMap([self.snowID], 0, 0)[:, np.newaxis, 0:2]
             vertexArray.view('uint8')[_RGB] *= lights
 
-            if direction == pymclevel.faces.FaceYIncreasing:
+            if direction == Face.YIncreasing:
                 vertexArray[_XYZ][..., 1] -= 0.875
 
-            if direction != pymclevel.faces.FaceYIncreasing and direction != pymclevel.faces.FaceYDecreasing:
+            if direction != Face.YIncreasing and direction != Face.YDecreasing:
                 vertexArray[_XYZ][..., 2:4, 1] -= 0.875
                 vertexArray[_ST][..., 2:4, 1] += 14
 
@@ -1792,7 +1788,7 @@ class RedstoneBlockRenderer(BlockRenderer):
     def redstoneVertices(self, facingBlockIndices, blocks, blockMaterials, blockData, areaBlockLights, texMap):
         blockIndices = self.getMaterialIndices(blockMaterials)
         yield
-        vertexArray = self.makeTemplate(pymclevel.faces.FaceYIncreasing, blockIndices)
+        vertexArray = self.makeTemplate(Face.YIncreasing, blockIndices)
         if not len(vertexArray):
             return
 
@@ -1872,7 +1868,7 @@ class FeatureBlockRenderer(BlockRenderer):
         vertexArray[_ST] += texMap(materials.Stone.ID, 0)[np.newaxis, :, np.newaxis]
 
         vertexArray.view('uint8')[_RGB] = 255
-        vertexArray.shape = (len(axes[0]) * 6, 4, 6)
+        vertexArray = vertexArray.reshape(len(axes[0]) * 6, 4, 6)
 
         self.vertexArrays = [vertexArray]
 
@@ -1895,7 +1891,7 @@ class FeatureBlockRenderer(BlockRenderer):
         vertexArray.view('uint8')[_RGBA] = self.fenceTemplates[..., 5][..., np.newaxis]
 
         vertexArray.view('uint8')[_RGB] *= areaBlockLights[1:-1, 1:-1, 1:-1][fenceIndices][..., np.newaxis, np.newaxis, np.newaxis]
-        vertexArray.shape = (vertexArray.shape[0] * 6, 4, 6)
+        vertexArray = vertexArray.reshape(vertexArray.shape[0] * 6, 4, 6)
         yield
         self.vertexArrays = [vertexArray]
 
@@ -1921,7 +1917,7 @@ class StairBlockRenderer(BlockRenderer):
         {"zmin":0.5},
         # East - FaceZDecreasing
         {"zmax":0.5},
-        # Slabtype
+        # Slab type
         {"ymax":0.5},
         ]
     ])
@@ -1953,7 +1949,7 @@ class StairBlockRenderer(BlockRenderer):
             vertexArray.view('uint8')[_RGB] *= 0xf
             vertexArray.view('uint8')[_A] = 0xff
 
-            vertexArray.shape = (len(x) * 6, 4, 6)
+            vertexArray = vertexArray.reshape(len(x) * 6, 4, 6)
             yield
             arrays.append(vertexArray)
         self.vertexArrays = arrays
@@ -1966,7 +1962,7 @@ class SlabBlockRenderer(BlockRenderer):
     blocktypes = [slabID]
 
     def slabFaceVertices(self, direction, blockIndices, exposedFaceIndices, blocks, blockData, blockLight, facingBlockLight, texMap):
-        if direction != pymclevel.faces.FaceYIncreasing:
+        if direction != Face.YIncreasing:
             blockIndices = blockIndices & exposedFaceIndices
 
         lights = facingBlockLight[blockIndices][..., np.newaxis, np.newaxis]
@@ -1979,10 +1975,10 @@ class SlabBlockRenderer(BlockRenderer):
         vertexArray[_ST] += texMap(self.slabID, bdata, direction)[:, np.newaxis, 0:2]
         vertexArray.view('uint8')[_RGB] *= lights
 
-        if direction == pymclevel.faces.FaceYIncreasing:
+        if direction == Face.YIncreasing:
             vertexArray[_XYZ][..., 1] -= 0.5
 
-        if direction != pymclevel.faces.FaceYIncreasing and direction != pymclevel.faces.FaceYDecreasing:
+        if direction != Face.YIncreasing and direction != Face.YDecreasing:
             vertexArray[_XYZ][..., 2:4, 1] -= 0.5
             vertexArray[_ST][..., 2:4, 1] += 8
 
@@ -1994,7 +1990,7 @@ class SlabBlockRenderer(BlockRenderer):
 class WaterBlockRenderer(BlockRenderer):
     waterID = 9
     blocktypes = [8, waterID]
-    renderstate = ChunkCalculator.renderStateWater
+    render_state = ChunkCalculator.renderStateWater
 
     def waterFaceVertices(self, direction, blockIndices, exposedFaceIndices, blocks, blockData, blockLight, facingBlockLight, texMap):
         blockIndices = blockIndices & exposedFaceIndices
@@ -2009,7 +2005,7 @@ class WaterBlockRenderer(BlockRenderer):
 class IceBlockRenderer(BlockRenderer):
     iceID = 79
     blocktypes = [iceID]
-    renderstate = ChunkCalculator.renderStateIce
+    render_state = ChunkCalculator.renderStateIce
 
     def iceFaceVertices(self, direction, blockIndices, exposedFaceIndices, blocks, blockData, blockLight, facingBlockLight, texMap):
         blockIndices = blockIndices & exposedFaceIndices
@@ -2026,7 +2022,7 @@ from glutils import DisplayList
 class MCRenderer(object):
     isPreviewer = False
 
-    def __init__(self, level: pymclevel.MCLevel=None, alpha=1.0):
+    def __init__(self, level: MCLevel=None, alpha=1.0):
         self.render = True
         self.origin = (0, 0, 0)
         self.rotation = 0
@@ -2053,7 +2049,7 @@ class MCRenderer(object):
 
         self.chunkIterator = None
 
-        self.level: pymclevel.MCLevel = level
+        self.level: MCLevel = level
 
         self.overheadMode: bool
         """ true if rendering the overview from on top of the world, false for normal 3D look around rendering """
@@ -2083,20 +2079,20 @@ class MCRenderer(object):
         return ((h > self.level.Height + Settings.space_height.v) or
                 (h <= -Settings.space_height.v))
 
-    def chunkDistance(self, cpos):
-        camx, camy, camz = self.position
+    def chunkDistance(self, c_pos):
+        cam_x, cam_y, cam_z = self.position
 
         # if the renderer is offset into the world somewhere, adjust for that
         ox, oy, oz = self.origin
-        camx -= ox
-        camz -= oz
+        cam_x -= ox
+        cam_z -= oz
 
-        camcx = int(np.floor(camx)) >> 4
-        camcz = int(np.floor(camz)) >> 4
+        cam_cx = int(np.floor(cam_x)) >> 4
+        cam_cz = int(np.floor(cam_z)) >> 4
 
-        cx, cz = cpos
+        cx, cz = c_pos
 
-        return max(abs(cx - camcx), abs(cz - camcz))
+        return max(abs(cx - cam_cx), abs(cz - cam_cz))
 
     overheadMode = False
 
@@ -2145,11 +2141,11 @@ class MCRenderer(object):
     _level = None
 
     @property
-    def level(self) -> pymclevel.MCLevel:
+    def level(self) -> MCLevel:
         return self._level
 
     @level.setter
-    def level(self, level: pymclevel.MCLevel):
+    def level(self, level: MCLevel):
         """ this probably warrants creating a new renderer """
         self.stopWork()
 
@@ -2273,10 +2269,9 @@ class MCRenderer(object):
         if not len(self.chunkRenderers):
             return
         (ox, oz) = origin
-        bytes = 0
         chunks = np.fromiter(self.chunkRenderers.keys(), dtype='i,i', count=len(self.chunkRenderers))
         chunks.dtype = 'int32'
-        chunks.shape = len(self.chunkRenderers), 2
+        chunks = chunks.reshape(len(self.chunkRenderers), 2)
 
         if size:
             outsideChunks = chunks[:, 0] < ox - 1
@@ -2290,7 +2285,7 @@ class MCRenderer(object):
     def discardChunks(self, chunks):
         for cx, cz in chunks:
             self.discardChunk(cx, cz)
-        self.oldPosition = None  # xxx force reload
+        self.oldPosition = None # force reload
 
     def discardChunk(self, cx, cz):
         " discards the chunk renderer for this chunk and compresses the chunk "
@@ -2456,7 +2451,6 @@ class MCRenderer(object):
                 chunkPosition[:, :, (0, 2)] += chunks[:, np.newaxis, :]
                 chunkPosition *= 16
                 GL.glVertexPointer(3, GL.GL_FLOAT, 0, chunkPosition.ravel())
-                # chunkPosition *= 8
                 GL.glTexCoordPointer(2, GL.GL_FLOAT, 0, (chunkPosition[..., (0, 2)] * 8).ravel())
                 GL.glDrawArrays(GL.GL_QUADS, 0, len(chunkPosition) * 4)
 
@@ -2468,7 +2462,7 @@ class MCRenderer(object):
             GL.glPopAttrib()
 
     def drawLoadableChunkMarkers(self):
-        if not self.isPreviewer or isinstance(self.level, pymclevel.MCBetaLevel):
+        if not self.isPreviewer or isinstance(self.level, MCBetaLevel):
             self.loadableChunkMarkers.call(self._drawLoadableChunkMarkers)
 
     def drawCompressedChunkMarkers(self):
@@ -2549,9 +2543,9 @@ class MCRenderer(object):
                     else:
                         shouldRecreateAgain = True
 
-                    if ch.renderstateLists:
-                        for rs in ch.renderstateLists:
-                            chunkLists[rs] += ch.renderstateLists[rs]
+                    if ch.render_state_lists:
+                        for rs in ch.render_state_lists:
+                            chunkLists[rs] += ch.render_state_lists[rs]
 
                 for rs in chunkLists:
                     if len(chunkLists[rs]):
@@ -2562,18 +2556,18 @@ class MCRenderer(object):
                 self.needsImmediateRedraw = shouldRecreateAgain
 
         def callMasterLists(self):
-            for renderstate in self.chunkCalculator.renderStates:
-                if renderstate not in self.masterLists:
+            for render_state in self.chunkCalculator.renderStates:
+                if render_state not in self.masterLists:
                     continue
 
-                if self.alpha != 0xff and renderstate is not ChunkCalculator.renderStateLowDetail:
+                if self.alpha != 0xff and render_state is not ChunkCalculator.renderStateLowDetail:
                     GL.glEnable(GL.GL_BLEND)
-                renderstate.bind()
+                render_state.bind()
 
-                GL.glCallLists(self.masterLists[renderstate])
+                GL.glCallLists(self.masterLists[render_state])
 
-                renderstate.release()
-                if self.alpha != 0xff and renderstate is not ChunkCalculator.renderStateLowDetail:
+                render_state.release()
+                if self.alpha != 0xff and render_state is not ChunkCalculator.renderStateLowDetail:
                     GL.glDisable(GL.GL_BLEND)
 
     errorLimit = 10
@@ -2586,8 +2580,6 @@ class MCRenderer(object):
             return
         if not self.render:
             return
-
-        chunksDrawn = 0
 
         with gl.glPushMatrix(GL.GL_MODELVIEW):
             dx, dy, dz = self.origin
@@ -2720,12 +2712,12 @@ class MCRenderer(object):
         work = 0
 
         if self.level.containsChunk(*c):
-            cr = self.getChunkRenderer(c)
-            if self.viewingFrustum:
-                # if not self.viewingFrustum.visible(np.array([[c[0] * 16 + 8, 64, c[1] * 16 + 8, 1.0]]), 64).any():
-                if not self.viewingFrustum.visible1([c[0] * 16 + 8, self.level.Height / 2, c[1] * 16 + 8, 1.0], self.level.Height / 2):
+            # For simplicity, only check the viewing frustum while in camera mode
+            if self.viewingFrustum and Settings.view_mode.v == "Camera":
+                if not self.viewingFrustum.visible([c[0] * 16 + 8, self.level.Height / 2, c[1] * 16 + 8, 1.0], self.level.Height / 2):
                     return
 
+            cr = self.getChunkRenderer(c)
             faceInfoCalculator = self.calcFacesForChunkRenderer(cr)
             try:
                 for result in faceInfoCalculator:

@@ -20,11 +20,9 @@ Platform-specific functions, file io
 
 import os
 import sys
-import traceback
 import platform
 import subprocess
 from pathlib import Path
-import config
 from config import LastDir, Settings
 from config_classes import DirectorySetting
 
@@ -33,7 +31,7 @@ import log
 
 enc = sys.getfilesystemencoding()
 
-from albow import request_new_filename, request_old_filename
+from albow.file_dialogs import request_new_filename, request_old_filename
 
 
 cmd_name = "Ctrl"
@@ -128,7 +126,7 @@ def askSaveFolder(lastDir: DirectorySetting, title):
 
 
 def askSaveFile(lastDir: DirectorySetting, title: str, defaultName, filetype: str=None):
-    initialDir = lastDir.v;
+    initialDir = lastDir.v
 
     if Settings.use_old_file_browser.v:
         selected_path = request_new_filename(

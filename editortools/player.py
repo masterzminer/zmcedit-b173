@@ -12,19 +12,31 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."""
 
+from OpenGL.GL import *
 
-
-from .toolbasics import *
-from pymclevel.box import FloatBox
 import numpy as np
+
+from pymclevel.box import FloatBox
 from pymclevel.mclevelbase import PlayerNotFound
 from pymclevel.infiniteworld import MCBetaLevel
 from pymclevel.material import materials
-
 from pymclevel.box import BoundingBox
 
 from config import SpawnToolSettings
 import log
+
+from albow.dialogs import ask
+from albow.table_view import TableView, TableColumn
+
+from mceutils import loadPNGTexture, drawTerrainCuttingWire, drawCube, alertException
+from renderer import DisplayList
+
+from editortools.toolbasics import EditorTool, Operation, ToolOptions
+
+from albow.controls import Button, Label, CheckBox
+from albow.layout import Row, Column
+from albow.root import Panel
+from albow.dialogs import alert
 
 
 class PlayerMoveOperation(Operation):
@@ -280,7 +292,6 @@ class PlayerPositionTool(EditorTool):
 
         x, y, z = pos
 
-        #x,y,z=map(lambda p,d: p+d, pos, direction)
         glEnable(GL_BLEND)
         glColor(1.0, 1.0, 1.0, 0.5)
         self.drawCharacterHead(x + 0.5, y + 0.75, z + 0.5)
@@ -290,7 +301,6 @@ class PlayerPositionTool(EditorTool):
         self.drawCharacterHead(x + 0.5, y + 0.75, z + 0.5)
         drawTerrainCuttingWire(BoundingBox((x, y, z), (1, 1, 1)))
         drawTerrainCuttingWire(BoundingBox((x, y - 1, z), (1, 1, 1)))
-        #drawTerrainCuttingWire( BoundingBox((x,y-2,z), (1,1,1)) )
         glDisable(GL_DEPTH_TEST)
 
     markerLevel = None
@@ -322,7 +332,6 @@ class PlayerPositionTool(EditorTool):
                 glColor(1, 1, 1, 1)
                 self.drawCharacterHead(0, 0, 0)
                 glPopMatrix()
-                #glEnable(GL_BLEND)
                 drawTerrainCuttingWire(FloatBox((x - .5, y - .5, z - .5), (1, 1, 1)),
                                        c0=(0.3, 0.9, 0.7, 1.0),
                                        c1=(0, 0, 0, 0),
@@ -469,7 +478,7 @@ class PlayerSpawnPositionTool(PlayerPositionTool):
 
     def drawCage(self, x, y, z):
         cageTexVerts = materials.blockTextures[52, 0]
-        cageTexVerts = array([((tx, ty), (tx + 16, ty), (tx + 16, ty + 16), (tx, ty + 16)) for (tx, ty) in cageTexVerts], dtype='float32')
+        cageTexVerts = np.array([((tx, ty), (tx + 16, ty), (tx + 16, ty + 16), (tx, ty + 16)) for (tx, ty) in cageTexVerts], dtype='float32')
         glEnable(GL_ALPHA_TEST)
 
         drawCube(BoundingBox((x, y, z), (1, 1, 1)), texture=materials.terrainTexture, textureVertices=cageTexVerts)
@@ -500,9 +509,9 @@ class PlayerSpawnPositionTool(PlayerPositionTool):
 
                 if not okayAboveSpawn(level, pos):
                     if pos[1] > 63 or pos[1] < 59:
-                        lpos = (pos[0], pos[1] - 1, pos[2])
-                        if level.blockAt(*pos) == 0 and level.blockAt(*lpos) != 0 and okayAboveSpawn(level, lpos):
-                            pos = lpos
+                        l_pos = (pos[0], pos[1] - 1, pos[2])
+                        if level.blockAt(*pos) == 0 and level.blockAt(*l_pos) != 0 and okayAboveSpawn(level, l_pos):
+                            pos = l_pos
                             status += "Spawn point shifted down by one block.\n"
                     if not okayAboveSpawn(level, pos):
                         for i in range(1, 4):

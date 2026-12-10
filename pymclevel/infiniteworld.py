@@ -4,7 +4,9 @@ Created on Jul 22, 2011
 @author: Rio
 '''
 
-from .mclevelbase import *
+import os
+
+from contextlib import closing
 from collections import deque
 import time
 import zlib
@@ -12,20 +14,26 @@ import struct
 import sys
 from datetime import datetime
 import itertools
+import gzip
+
+from pymclevel.nbt import gunzip, TAG_Byte, TAG_Int, TAG_Byte_Array, TAG_Long, TAG_Int_Array, TAG_List, TAG_Double, TAG_String, TAG_Compound, TAG_Short, TAG_Float
 from pymclevel.box import BoundingBox
 from pymclevel import nbt
 from pymclevel import blockrotation
 from pymclevel.material import materials
+from pymclevel.faces import Face
+from pymclevel.mclevelbase import ChunkNotPresent, ChunkMalformed, Blocks, decompress_first, unpack_first, not_closing, RegionMalformed, exhaust, PlayerNotFound
+from pymclevel.mclevelbase import Entities, TileEntities
+from pymclevel.entity import TileEntity, Entity
+from pymclevel.level import LightedChunk, EntityLevel, computeChunkHeightMap
 
 import traceback
 import log
 
-from .level import LightedChunk, EntityLevel, computeChunkHeightMap
 import numpy as np
 
 from io import BytesIO
 
-#infinite
 Level = 'Level'
 BlockData = 'BlockData'
 BlockLight = 'BlockLight'
@@ -42,7 +50,7 @@ SpawnY = 'SpawnY'
 SpawnZ = 'SpawnZ'
 LastPlayed = 'LastPlayed'
 RandomSeed = 'RandomSeed'
-SizeOnDisk = 'SizeOnDisk' #maybe update this?
+SizeOnDisk = 'SizeOnDisk'
 Time = 'Time'
 Player = 'Player'
 
@@ -148,8 +156,8 @@ class MCChunk(LightedChunk):
     @classmethod
     def compressTagGzip(cls, root_tag):
         buf = BytesIO()
-        with closing(gzip.GzipFile(fileobj=buf, mode='wb', compresslevel=2)) as gzipper:
-            root_tag.save(buf=gzipper)
+        with closing(gzip.GzipFile(fileobj=buf, mode='wb', compresslevel=2)) as g:
+            root_tag.save(buf=g)
 
         return buf.getvalue()
 
@@ -193,15 +201,14 @@ class MCChunk(LightedChunk):
 
 
     def sanitizeBlocks(self):
-        #change grass to dirt where needed so Minecraft doesn't flip out and die
+        # Change grass to dirt where needed
         grass = self.Blocks == materials.Grass.ID
         grass |= self.Blocks == materials.Dirt.ID
         bad_grass = grass[:, :, 1:] & grass[:, :, :-1]
 
         self.Blocks[:, :, :-1][bad_grass] = materials.Dirt.ID
 
-        #remove any thin snow layers immediately above other thin snow layers.
-        #minecraft doesn't flip out, but it's almost never intended
+        # remove any thin snow layers immediately above other thin snow layers.
         if hasattr(materials, "SnowLayer"):
             snow_layer = self.Blocks == materials.SnowLayer.ID
             bad_snow = snow_layer[:, :, 1:] & snow_layer[:, :, :-1]
@@ -241,7 +248,7 @@ class MCChunk(LightedChunk):
 
             except Exception as e:
                 log.error(f"Malformed NBT data in file: {self.filename} ({e})")
-                if self.world: self.world.malformedChunk(*self.chunkPosition);
+                if self.world: self.world.malformedChunk(*self.chunkPosition)
                 raise(ChunkMalformed, (e,), sys.exc_info()[2])
 
             try:
@@ -249,7 +256,7 @@ class MCChunk(LightedChunk):
             except KeyError as e:
                 traceback.print_exc()
                 log.error(f"Incorrect chunk format in file: {self.filename} ({e})")
-                if self.world: self.world.malformedChunk(*self.chunkPosition);
+                if self.world: self.world.malformedChunk(*self.chunkPosition)
                 raise(ChunkMalformed, (e,), sys.exc_info()[2])
 
             self.dataIsPacked = True
@@ -261,9 +268,9 @@ class MCChunk(LightedChunk):
 
     def create(self):
         (cx, cz) = self.chunkPosition
-        chunkTag = nbt.TAG_Compound()
+        chunkTag = TAG_Compound()
         chunkTag.name = ""
-        levelTag = nbt.TAG_Compound()
+        levelTag = TAG_Compound()
         chunkTag[Level] = levelTag
 
         levelTag[TerrainPopulated] = TAG_Byte(1)
@@ -295,8 +302,6 @@ class MCChunk(LightedChunk):
 
         levelTag[Entities] = TAG_List()
         levelTag[TileEntities] = TAG_List()
-
-        #levelTag["Creator"] = TAG_String("MCEdit-" + release.release);
 
         #empty lists are seen in the wild with a list.TAG_type for a list of single bytes, 
         #even though these contain TAG_Compounds 
@@ -334,7 +339,7 @@ class MCChunk(LightedChunk):
             except Exception as e:
                 traceback.print_exc()
                 log.error(f"Incorrect chunk format in file: {self.filename} ({e})")
-                if self.world: self.world.malformedChunk(*self.chunkPosition);
+                if self.world: self.world.malformedChunk(*self.chunkPosition)
                 raise(ChunkMalformed, (e,), sys.exc_info()[2])
 
             self.world.chunkDidLoad(self)
@@ -369,8 +374,7 @@ class MCChunk(LightedChunk):
         for key in (SkyLight, BlockLight, Data):
             dataArray = self.root_tag[Level][key].value
             s = dataArray.shape
-            assert s[2] == self.world.Height / 2;
-            #unpackedData = insert(dataArray[...,newaxis], 0, 0, 3)  
+            assert s[2] == self.world.Height / 2
 
             unpackedData = np.zeros((s[0], s[1], s[2] * 2), dtype='uint8')
 
@@ -378,9 +382,6 @@ class MCChunk(LightedChunk):
             unpackedData[:, :, ::2] &= 0xf
             unpackedData[:, :, 1::2] = dataArray
             unpackedData[:, :, 1::2] >>= 4
-
-
-
 
             self.root_tag[Level][key].value = unpackedData
             self.dataIsPacked = False
@@ -393,7 +394,7 @@ class MCChunk(LightedChunk):
             return
         for key in (SkyLight, BlockLight, Data):
             dataArray = self.root_tag[Level][key].value
-            assert dataArray.shape[2] == self.world.Height;
+            assert dataArray.shape[2] == self.world.Height
 
             unpackedData = self.root_tag[Level][key].value.reshape(16, 16, self.world.Height // 2, 2)
             unpackedData[..., 1] <<= 4
@@ -427,13 +428,13 @@ class MCChunk(LightedChunk):
 
     def addEntity(self, entityTag):
         
-        def doubleize(name):
+        def to_double(name):
             if name in entityTag:
                 m = entityTag[name]
                 entityTag[name] = TAG_List([TAG_Double(i.value) for i in m])
         
-        doubleize("Motion")
-        doubleize("Position")
+        to_double("Motion")
+        to_double("Position")
         
         self.dirty = True
         return super(MCChunk, self).addEntity(entityTag)
@@ -498,7 +499,7 @@ class MCChunk(LightedChunk):
         self.root_tag[Level]["TerrainPopulated"].value = val
         self.dirty = True
         
-class dequeset(object):
+class DequeSet(object):
     def __init__(self):
         self.deque = deque()
         self.set = set()
@@ -524,18 +525,18 @@ class dequeset(object):
 
 
 class MCRegionFile(object):
-    holdFileOpen = False #if False, reopens and recloses the file on each access
-
+    holdFileOpen = False
+    """if False, reopens and closes the file on each access"""
 
     @property
     def file(self):
-        openfile = lambda:open(self.path, "rb+")
+        open_file = lambda:open(self.path, "rb+")
         if MCRegionFile.holdFileOpen:
             if self._file is None:
-                self._file = openfile()
-            return notclosing(self._file)
+                self._file = open_file()
+            return not_closing(self._file)
         else:
-            return openfile()
+            return open_file()
 
     def close(self):
         if MCRegionFile.holdFileOpen:
@@ -679,10 +680,10 @@ class MCRegionFile(object):
                 lev = chunkTag["Level"]
                 xPos = lev["xPos"].value
                 zPos = lev["zPos"].value
-                gzdata = MCChunk.compressTagGzip(chunkTag)
+                gz_data = MCChunk.compressTagGzip(chunkTag)
 
                 with open(os.path.join(folder, "c.{0}.{1}.dat".format(base36(xPos), base36(zPos))), "wb") as f:
-                    f.write(gzdata)
+                    f.write(gz_data)
 
     def _readChunk(self, cx, cz):
         cx &= 0x1f
@@ -746,7 +747,6 @@ class MCRegionFile(object):
         offset = self.getOffset(cx, cz)
         sectorNumber = offset >> 8
         sectorsAllocated = offset & 0xff
-
 
         sectorsNeeded = (len(data) + self.CHUNK_HEADER_SIZE) // self.SECTOR_BYTES + 1
         if sectorsNeeded >= 256: return
@@ -847,7 +847,7 @@ class MCRegionFile(object):
     compressMode = VERSION_DEFLATE
 
 base36alphabet = "0123456789abcdefghijklmnopqrstuvwxyz"
-def decbase36(s):
+def dec_base_36(s):
     return int(s, 36)
 
 def base36(n):
@@ -920,7 +920,7 @@ class ChunkedLevelMixin(object):
         return ch.Data[xInChunk, zInChunk, y]
 
 
-    def setBlockDataAt(self, x, y, z, newdata):
+    def setBlockDataAt(self, x, y, z, new_data):
         if y < 0 or y >= self.Height: return 0
         zc = z >> 4
         xc = x >> 4
@@ -934,7 +934,7 @@ class ChunkedLevelMixin(object):
         except ChunkNotPresent:
             return 0
 
-        ch.Data[xInChunk, zInChunk, y] = newdata
+        ch.Data[xInChunk, zInChunk, y] = new_data
         ch.dirty = True
         ch.needsLighting = True
 
@@ -1021,7 +1021,7 @@ class ChunkedLevelMixin(object):
         return sourceMask
 
     def copyBlocksFromFiniteIter(self, sourceLevel, sourceBox, destinationPoint, blocksToCopy, create = False):
-        #assumes destination point and bounds have already been checked.
+        # assumes destination point and bounds have already been checked.
         (sx, sy, sz) = sourceBox.origin
 
         start = datetime.now()
@@ -1179,7 +1179,7 @@ class ChunkedLevelMixin(object):
         else:
             chunkIterator = self.getChunkSlices(box)
 
-        shouldRetainData = False #xxx old behavior overwrote block data with 0 when e.g. replacing water with lava
+        shouldRetainData = False # old behavior overwrote block data with 0 when e.g. replacing water with lava
        
         log.info(f"Replacing {blocksToReplace} with {blockInfo}")
 
@@ -1193,12 +1193,12 @@ class ChunkedLevelMixin(object):
             oldAbsorptions = [materials.lightAbsorption[b.ID] for b in blocksToReplace]
             changesLighting = False
             for a in oldAbsorptions:
-                if a != newAbsorption: changesLighting = True;
+                if a != newAbsorption: changesLighting = True
 
             newEmission = materials.lightEmission[blockInfo.ID]
             oldEmissions = [materials.lightEmission[b.ID] for b in blocksToReplace]
             for a in oldEmissions:
-                if a != newEmission: changesLighting = True;
+                if a != newEmission: changesLighting = True
 
 
         i = 0
@@ -1364,7 +1364,7 @@ class ChunkedLevelMixin(object):
         workTotal = len(dirtyChunks)
         
         for ch in list(dirtyChunks):
-            #relight all blocks in neighboring chunks in case their light source disappeared.
+            # relight all blocks in neighboring chunks in case their light source disappeared.
             cx, cz = ch.chunkPosition
             for dx, dz in itertools.product((-1, 0, 1), (-1, 0, 1)):
                 try:
@@ -1413,7 +1413,7 @@ class ChunkedLevelMixin(object):
             light[:] = light.view('int8').clip(0, 15)
             
         for j, light in enumerate(lights):
-            zerochunkLight = getattr(zeroChunk, light)
+            zero_chunk_light = getattr(zeroChunk, light)
             newDirtyChunks = list(startingDirtyChunks)
 
             work = 0
@@ -1456,10 +1456,10 @@ class ChunkedLevelMixin(object):
                         log.error("Chunk error during relight, chunk skipped: ", e)
                         continue
 
-                    for dir, dx, dz in ((FaceXDecreasing, -1, 0),
-                                          (FaceXIncreasing, 1, 0),
-                                          (FaceZDecreasing, 0, -1),
-                                          (FaceZIncreasing, 0, 1)):
+                    for dir, dx, dz in ((Face.XDecreasing, -1, 0),
+                                          (Face.XIncreasing, 1, 0),
+                                          (Face.ZDecreasing, 0, -1),
+                                          (Face.ZIncreasing, 0, 1)):
                         try:
                             neighboringChunks[dir] = self.getChunk(cx + dx, cz + dz)
                         except (ChunkNotPresent, ChunkMalformed):
@@ -1471,58 +1471,58 @@ class ChunkedLevelMixin(object):
     
                     ### Spread light toward -X
                     
-                    nc = neighboringChunks[FaceXDecreasing]
+                    nc = neighboringChunks[Face.XDecreasing]
                     ncLight = getattr(nc, light)
                     oldLeftEdge[:] = ncLight[15:16, :, 0:self.Height] #save the old left edge 
                     
                     #left edge
-                    newlight = (chunkLight[0:1, :, :self.Height] - la[nc.Blocks[15:16, :, 0:self.Height]])
-                    clipLight(newlight)
+                    new_light = (chunkLight[0:1, :, :self.Height] - la[nc.Blocks[15:16, :, 0:self.Height]])
+                    clipLight(new_light)
                     
-                    np.maximum(ncLight[15:16, :, 0:self.Height], newlight, ncLight[15:16, :, 0:self.Height])
+                    np.maximum(ncLight[15:16, :, 0:self.Height], new_light, ncLight[15:16, :, 0:self.Height])
     
                     #chunk body
-                    newlight = (chunkLight[1:16, :, 0:self.Height] - chunkLa[0:15, :, 0:self.Height])
-                    clipLight(newlight)
+                    new_light = (chunkLight[1:16, :, 0:self.Height] - chunkLa[0:15, :, 0:self.Height])
+                    clipLight(new_light)
     
-                    np.maximum(chunkLight[0:15, :, 0:self.Height], newlight, chunkLight[0:15, :, 0:self.Height])
+                    np.maximum(chunkLight[0:15, :, 0:self.Height], new_light, chunkLight[0:15, :, 0:self.Height])
     
                     #right edge
-                    nc = neighboringChunks[FaceXIncreasing]
+                    nc = neighboringChunks[Face.XIncreasing]
                     ncLight = getattr(nc, light)
 
-                    newlight = ncLight[0:1, :, :self.Height] - chunkLa[15:16, :, 0:self.Height]
-                    clipLight(newlight)
+                    new_light = ncLight[0:1, :, :self.Height] - chunkLa[15:16, :, 0:self.Height]
+                    clipLight(new_light)
     
-                    np.maximum(chunkLight[15:16, :, 0:self.Height], newlight, chunkLight[15:16, :, 0:self.Height])
+                    np.maximum(chunkLight[15:16, :, 0:self.Height], new_light, chunkLight[15:16, :, 0:self.Height])
     
                     ### Spread light toward +X
                     
                     #right edge
-                    nc = neighboringChunks[FaceXIncreasing]
+                    nc = neighboringChunks[Face.XIncreasing]
                     ncLight = getattr(nc, light)
 
-                    newlight = (chunkLight[15:16, :, 0:self.Height] - la[nc.Blocks[0:1, :, 0:self.Height]])
-                    clipLight(newlight)
+                    new_light = (chunkLight[15:16, :, 0:self.Height] - la[nc.Blocks[0:1, :, 0:self.Height]])
+                    clipLight(new_light)
     
-                    np.maximum(ncLight[0:1, :, 0:self.Height], newlight, ncLight[0:1, :, 0:self.Height])
+                    np.maximum(ncLight[0:1, :, 0:self.Height], new_light, ncLight[0:1, :, 0:self.Height])
     
                     #chunk body
-                    newlight = (chunkLight[0:15, :, 0:self.Height] - chunkLa[1:16, :, 0:self.Height])
-                    clipLight(newlight)
+                    new_light = (chunkLight[0:15, :, 0:self.Height] - chunkLa[1:16, :, 0:self.Height])
+                    clipLight(new_light)
     
-                    np.maximum(chunkLight[1:16, :, 0:self.Height], newlight, chunkLight[1:16, :, 0:self.Height])
+                    np.maximum(chunkLight[1:16, :, 0:self.Height], new_light, chunkLight[1:16, :, 0:self.Height])
     
                     #left edge
-                    nc = neighboringChunks[FaceXDecreasing]
+                    nc = neighboringChunks[Face.XDecreasing]
                     ncLight = getattr(nc, light)
 
-                    newlight = ncLight[15:16, :, :self.Height] - chunkLa[0:1, :, 0:self.Height]
-                    clipLight(newlight)
+                    new_light = ncLight[15:16, :, :self.Height] - chunkLa[0:1, :, 0:self.Height]
+                    clipLight(new_light)
     
-                    np.maximum(chunkLight[0:1, :, 0:self.Height], newlight, chunkLight[0:1, :, 0:self.Height])
+                    np.maximum(chunkLight[0:1, :, 0:self.Height], new_light, chunkLight[0:1, :, 0:self.Height])
     
-                    zerochunkLight[:] = 0 #zero the zero chunk after each direction
+                    zero_chunk_light[:] = 0 #zero the zero chunk after each direction
                     # so the lights it absorbed don't affect the next pass
     
                     #check if the left edge changed and dirty or compress the chunk appropriately
@@ -1533,69 +1533,69 @@ class ChunkedLevelMixin(object):
                     ### Spread light toward -Z
                     
                     #bottom edge
-                    nc = neighboringChunks[FaceZDecreasing]
+                    nc = neighboringChunks[Face.ZDecreasing]
                     ncLight = getattr(nc, light)
                     oldBottomEdge[:] = ncLight[:, 15:16, :self.Height] # save the old bottom edge
     
-                    newlight = (chunkLight[:, 0:1, :self.Height] - la[nc.Blocks[:, 15:16, :self.Height]])
-                    clipLight(newlight)
+                    new_light = (chunkLight[:, 0:1, :self.Height] - la[nc.Blocks[:, 15:16, :self.Height]])
+                    clipLight(new_light)
     
-                    np.maximum(ncLight[:, 15:16, :self.Height], newlight, ncLight[:, 15:16, :self.Height])
+                    np.maximum(ncLight[:, 15:16, :self.Height], new_light, ncLight[:, 15:16, :self.Height])
     
                     #chunk body
-                    newlight = (chunkLight[:, 1:16, :self.Height] - chunkLa[:, 0:15, :self.Height])
-                    clipLight(newlight)
+                    new_light = (chunkLight[:, 1:16, :self.Height] - chunkLa[:, 0:15, :self.Height])
+                    clipLight(new_light)
     
-                    np.maximum(chunkLight[:, 0:15, :self.Height], newlight, chunkLight[:, 0:15, :self.Height])
+                    np.maximum(chunkLight[:, 0:15, :self.Height], new_light, chunkLight[:, 0:15, :self.Height])
     
                     #top edge
-                    nc = neighboringChunks[FaceZIncreasing]
+                    nc = neighboringChunks[Face.ZIncreasing]
                     ncLight = getattr(nc, light)
 
-                    newlight = ncLight[:, 0:1, :self.Height] - chunkLa[:, 15:16, 0:self.Height]
-                    clipLight(newlight)
+                    new_light = ncLight[:, 0:1, :self.Height] - chunkLa[:, 15:16, 0:self.Height]
+                    clipLight(new_light)
     
-                    np.maximum(chunkLight[:, 15:16, 0:self.Height], newlight, chunkLight[:, 15:16, 0:self.Height])
+                    np.maximum(chunkLight[:, 15:16, 0:self.Height], new_light, chunkLight[:, 15:16, 0:self.Height])
     
                     ### Spread light toward +Z
                     
                     #top edge  
-                    nc = neighboringChunks[FaceZIncreasing]
+                    nc = neighboringChunks[Face.ZIncreasing]
     
                     ncLight = getattr(nc, light)
 
-                    newlight = (chunkLight[:, 15:16, :self.Height] - la[nc.Blocks[:, 0:1, :self.Height]])
-                    clipLight(newlight)
+                    new_light = (chunkLight[:, 15:16, :self.Height] - la[nc.Blocks[:, 0:1, :self.Height]])
+                    clipLight(new_light)
     
-                    np.maximum(ncLight[:, 0:1, :self.Height], newlight, ncLight[:, 0:1, :self.Height])
+                    np.maximum(ncLight[:, 0:1, :self.Height], new_light, ncLight[:, 0:1, :self.Height])
     
                     #chunk body
-                    newlight = (chunkLight[:, 0:15, :self.Height] - chunkLa[:, 1:16, :self.Height])
-                    clipLight(newlight)
+                    new_light = (chunkLight[:, 0:15, :self.Height] - chunkLa[:, 1:16, :self.Height])
+                    clipLight(new_light)
     
-                    np.maximum(chunkLight[:, 1:16, :self.Height], newlight, chunkLight[:, 1:16, :self.Height])
+                    np.maximum(chunkLight[:, 1:16, :self.Height], new_light, chunkLight[:, 1:16, :self.Height])
     
                     #bottom edge
-                    nc = neighboringChunks[FaceZDecreasing]
+                    nc = neighboringChunks[Face.ZDecreasing]
                     ncLight = getattr(nc, light)
 
-                    newlight = ncLight[:, 15:16, :self.Height] - chunkLa[:, 0:1, 0:self.Height]
-                    clipLight(newlight)
+                    new_light = ncLight[:, 15:16, :self.Height] - chunkLa[:, 0:1, 0:self.Height]
+                    clipLight(new_light)
     
-                    np.maximum(chunkLight[:, 0:1, 0:self.Height], newlight, chunkLight[:, 0:1, 0:self.Height])
+                    np.maximum(chunkLight[:, 0:1, 0:self.Height], new_light, chunkLight[:, 0:1, 0:self.Height])
     
-                    zerochunkLight[:] = 0
+                    zero_chunk_light[:] = 0
 
                     if (oldBottomEdge != ncLight[:, 15:16, :self.Height]).any():
                         newDirtyChunks.append(nc)
     
-                    newlight = (chunkLight[:, :, 0:self.Height - 1] - chunkLa[:, :, 1:self.Height])
-                    clipLight(newlight)
-                    np.maximum(chunkLight[:, :, 1:self.Height], newlight, chunkLight[:, :, 1:self.Height])
+                    new_light = (chunkLight[:, :, 0:self.Height - 1] - chunkLa[:, :, 1:self.Height])
+                    clipLight(new_light)
+                    np.maximum(chunkLight[:, :, 1:self.Height], new_light, chunkLight[:, :, 1:self.Height])
     
-                    newlight = (chunkLight[:, :, 1:self.Height] - chunkLa[:, :, 0:self.Height - 1])
-                    clipLight(newlight)
-                    np.maximum(chunkLight[:, :, 0:self.Height - 1], newlight, chunkLight[:, :, 0:self.Height - 1])
+                    new_light = (chunkLight[:, :, 1:self.Height] - chunkLa[:, :, 0:self.Height - 1])
+                    clipLight(new_light)
+                    np.maximum(chunkLight[:, :, 0:self.Height - 1], new_light, chunkLight[:, :, 0:self.Height - 1])
                     
                     if (oldChunk != chunkLight).any():
                         newDirtyChunks.append(chunk)
@@ -1614,7 +1614,7 @@ class ChunkedLevelMixin(object):
             ch.needsLighting = False
 
 
-def _dirhash(self):
+def _dir_hash(self):
     n = self
     n = n % 64
     s = ""
@@ -1683,7 +1683,8 @@ class MCBetaLevel(ChunkedLevelMixin, EntityLevel):
 
     SizeOnDisk = TagProperty('SizeOnDisk', TAG_Long)
     RandomSeed = TagProperty('RandomSeed', TAG_Long)
-    Time = TagProperty('Time', TAG_Long); """ Age of the world in ticks. 20 ticks per second; 24000 ticks per day."""
+    Time = TagProperty('Time', TAG_Long)
+    """ Age of the world in ticks. 20 ticks per second; 24000 ticks per day."""
     LastPlayed = TagProperty('LastPlayed', TAG_Long, lambda self:int(time.time() * 1000))
 
     LevelName = TagProperty('LevelName', TAG_String, lambda self:self.displayName)
@@ -1693,7 +1694,7 @@ class MCBetaLevel(ChunkedLevelMixin, EntityLevel):
     _bounds = None
     @property
     def bounds(self):
-        if self._bounds is None: self._bounds = self.getWorldBounds();
+        if self._bounds is None: self._bounds = self.getWorldBounds()
         return self._bounds
 
     @property
@@ -1803,15 +1804,15 @@ class MCBetaLevel(ChunkedLevelMixin, EntityLevel):
         if not os.path.exists(self.regionDir):
             os.mkdir(self.regionDir)
 
-        #maps (cx,cz) pairs to MCChunks    
+        # maps (cx,cz) pairs to MCChunks    
         self._loadedChunks = {}
         self._allChunks = None
         self.dimensions = {}
         self.regionFiles = {}
 
-        #used to limit memory usage
-        self.loadedChunkQueue = dequeset()
-        self.decompressedChunkQueue = dequeset()
+        # used to limit memory usage
+        self.loadedChunkQueue = DequeSet()
+        self.decompressedChunkQueue = DequeSet()
 
         self.loadLevelDat(create, random_seed, last_played)
 
@@ -1823,7 +1824,6 @@ class MCBetaLevel(ChunkedLevelMixin, EntityLevel):
             self.players.append("Player")
 
         self.preloadDimensions()
-        #self.preloadChunkPositions();
     
     def loadLevelDat(self, create=False, random_seed=None, last_played=None):
 
@@ -1946,19 +1946,19 @@ class MCBetaLevel(ChunkedLevelMixin, EntityLevel):
         self._allChunks = set()
 
         for dirname in worldDirs:
-            if dirname in self.dirhashes:
+            if dirname in self.dir_hashes:
                 subdirs = os.listdir(os.path.join(self.worldDir, dirname))
-                for subdirname in subdirs:
-                    if subdirname in self.dirhashes:
-                        filenames = os.listdir(os.path.join(self.worldDir, dirname, subdirname))
+                for sub_dir_name in subdirs:
+                    if sub_dir_name in self.dir_hashes:
+                        filenames = os.listdir(os.path.join(self.worldDir, dirname, sub_dir_name))
 
                         bits = [x.split('.') for x in filenames]
 
-                        chunkfilenames = [x for x in bits if (len(x) == 4 and x[0].lower() == 'c' and x[3].lower() == 'dat')]
+                        chunk_file_names = [x for x in bits if (len(x) == 4 and x[0].lower() == 'c' and x[3].lower() == 'dat')]
 
-                        for c in chunkfilenames:
+                        for c in chunk_file_names:
                             try:
-                                cx, cz = (decbase36(c[1]), decbase36(c[2]))
+                                cx, cz = (dec_base_36(c[1]), dec_base_36(c[2]))
                             except Exception as e:
                                 log.warn(f'Skipped file {'.'.join(c)} ({e})')
                                 continue
@@ -1977,7 +1977,7 @@ class MCBetaLevel(ChunkedLevelMixin, EntityLevel):
             ch.compress()
 
     def compressChunk(self, cx, cz):
-        if not (cx, cz) in self._loadedChunks: return; #not an error
+        if not (cx, cz) in self._loadedChunks: return
         self._loadedChunks[cx, cz].compress()
 
     decompressedChunkLimit = 2048 # about 320 megabytes
@@ -2068,12 +2068,11 @@ class MCBetaLevel(ChunkedLevelMixin, EntityLevel):
         """ clear lots of memory, fast. """
 
 
+    def dir_hash(self, n):
+        return self.dir_hashes[n % 64]
 
-    def dirhash(self, n):
-        return self.dirhashes[n % 64]
 
-
-    dirhashes = [_dirhash(n) for n in range(64)]
+    dir_hashes = [_dir_hash(n) for n in range(64)]
 
     def regionFilename(self, rx, rz):
         s = os.path.join(self.regionDir,
@@ -2081,7 +2080,7 @@ class MCBetaLevel(ChunkedLevelMixin, EntityLevel):
         return s
 
     def chunkFilename(self, cx, cz):
-        s = os.path.join(self.worldDir, self.dirhash(cx), self.dirhash(cz),
+        s = os.path.join(self.worldDir, self.dir_hash(cx), self.dir_hash(cz),
                                      "c.%s.%s.dat" % (base36(cx), base36(cz)))
         return s
     
@@ -2126,7 +2125,7 @@ class MCBetaLevel(ChunkedLevelMixin, EntityLevel):
         heightMap = ch.HeightMap
 
         return heightMap[zInChunk, xInChunk]
-        #the heightmap is ordered differently because in minecraft it is a flat array
+        # the heightmap is ordered differently because in minecraft it is a flat array
 
     @property
     def loadedChunks(self):
@@ -2226,7 +2225,6 @@ class MCBetaLevel(ChunkedLevelMixin, EntityLevel):
             chunk = self.getChunk(x >> 4, z >> 4)
         except (ChunkNotPresent, ChunkMalformed) as e:
             return None
-            # raise Error, can't find a chunk?
         chunk.addEntity(entityTag)
         chunk.dirty = True
 
@@ -2275,12 +2273,12 @@ class MCBetaLevel(ChunkedLevelMixin, EntityLevel):
         return count
 
     def containsPoint(self, x, y, z):
-        if y < 0 or y > 127: return False;
+        if y < 0 or y > 127: return False
         return self.containsChunk(x >> 4, z >> 4)
 
     def containsChunk(self, cx, cz):
-        if self._allChunks is not None: return (cx, cz) in self._allChunks;
-        if (cx, cz) in self._loadedChunks: return True;
+        if self._allChunks is not None: return (cx, cz) in self._allChunks
+        if (cx, cz) in self._loadedChunks: return True
         if self.version:
             rx, rz = cx>>5, cz>>5
             if not os.path.exists(self.regionFilename(rx, rz)): return False
@@ -2364,7 +2362,7 @@ class MCBetaLevel(ChunkedLevelMixin, EntityLevel):
         return ret
 
 
-    spawnxyz = ["SpawnX", "SpawnY", "SpawnZ"]
+    spawn_pos = ["SpawnX", "SpawnY", "SpawnZ"]
 
     def playerSpawnPosition(self, player=None):
         """ 
@@ -2377,7 +2375,7 @@ class MCBetaLevel(ChunkedLevelMixin, EntityLevel):
         else:
             playerSpawnTag = self.getPlayerTag(player)
 
-        return [playerSpawnTag.get(i, dataTag[i]).value for i in self.spawnxyz]
+        return [playerSpawnTag.get(i, dataTag[i]).value for i in self.spawn_pos]
 
     def setPlayerSpawnPosition(self, pos, player=None):
         """ xxx if player is None then it sets the default spawn position for the world """
@@ -2385,7 +2383,7 @@ class MCBetaLevel(ChunkedLevelMixin, EntityLevel):
             playerSpawnTag = self.root_tag["Data"]
         else:
             playerSpawnTag = self.getPlayerTag(player)
-        for name, val in zip(self.spawnxyz, pos):
+        for name, val in zip(self.spawn_pos, pos):
             playerSpawnTag[name] = nbt.TAG_Int(val)
 
     def getPlayerPath(self, player):
@@ -2395,13 +2393,13 @@ class MCBetaLevel(ChunkedLevelMixin, EntityLevel):
     def getPlayerTag(self, player="Player"):
         if player == "Player":
             if player in self.root_tag["Data"]:
-                #single-player world
+                # single-player world
                 return self.root_tag["Data"]["Player"]
             raise PlayerNotFound(player)
         else:
             playerFilePath = self.getPlayerPath(player)
             if os.path.exists(playerFilePath):
-                #multiplayer world, found this player
+                # multiplayer world, found this player
                 playerTag = self.playerTagCache.get(playerFilePath)
                 if playerTag is None:
                     playerTag = nbt.load(playerFilePath)
@@ -2410,21 +2408,20 @@ class MCBetaLevel(ChunkedLevelMixin, EntityLevel):
 
             else:
                 raise PlayerNotFound("{0}".format(player))
-                #return None
 
     def getPlayerDimension(self, player="Player"):
         playerTag = self.getPlayerTag(player)
-        if "Dimension" not in playerTag: return 0;
+        if "Dimension" not in playerTag: return 0
         return playerTag["Dimension"].value
 
     def setPlayerDimension(self, d, player="Player"):
         playerTag = self.getPlayerTag(player)
-        if "Dimension" not in playerTag: playerTag["Dimension"] = nbt.TAG_Int(0);
+        if "Dimension" not in playerTag: playerTag["Dimension"] = TAG_Int(0)
         playerTag["Dimension"].value = d
 
 
     def setPlayerPosition(self, pos, player="Player"):
-        posList = nbt.TAG_List([nbt.TAG_Double(p) for p in pos])
+        posList = TAG_List([TAG_Double(p) for p in pos])
         playerTag = self.getPlayerTag(player)
 
         playerTag["Pos"] = posList
@@ -2437,14 +2434,14 @@ class MCBetaLevel(ChunkedLevelMixin, EntityLevel):
         return pos
 
     def setPlayerOrientation(self, yp, player="Player"):
-        self.getPlayerTag(player)["Rotation"] = nbt.TAG_List([nbt.TAG_Float(p) for p in yp])
+        self.getPlayerTag(player)["Rotation"] = TAG_List([TAG_Float(p) for p in yp])
 
     def getPlayerOrientation(self, player="Player"):
         """ returns (yaw, pitch) """
         yp = [x.value for x in self.getPlayerTag(player)["Rotation"]]
         y, p = yp
-        if p == 0: p = 0.000000001;
-        if p == 180.0:  p -= 0.000000001;
+        if p == 0: p = 0.000000001
+        if p == 180.0:  p -= 0.000000001
         yp = y, p
         return np.array(yp)
 
@@ -2460,14 +2457,14 @@ class McDimension (MCBetaLevel):
         self.playerTagCache = parentWorld.playerTagCache
         
     @property
-    def root_tag(self): return self.parentWorld.root_tag;
+    def root_tag(self): return self.parentWorld.root_tag
 
 
     def __str__(self):
         return "McDimension({0}, {1})".format(self.parentWorld, self.dimNo)
 
     def loadLevelDat(self, create=False, random_seed=None, last_played=None):
-        pass;
+        pass
     def preloadDimensions(self):
         pass
     def create(self, *args, **kw):

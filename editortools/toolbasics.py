@@ -12,38 +12,36 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."""
 
-
-
+from OpenGL import GL
 from OpenGL.GL import *
-from pymclevel import *
-import pymclevel
+from pygame.locals import *
 
-from albow import *
 from albow.openglwidgets import GLPerspective
 
 from pygame import key
-from pygame.locals import *
 
-from mceutils import *
-import mcplatform
 from depths import DepthOffset
-from renderer import *
-import bresenham
-import config
-import operator
-import pymclevel
-from glutils import *
-from OpenGL.GL.images import glTexImage2D
-from glbackground import *
+from glbackground import GLBackground, Panel, GLOrtho
+from glutils import FramebufferTexture, gl, DisplayList
 from albow.dialogs import Dialog
-from pymclevel.mclevelbase import exhaust
 from albow.root import Cancel
 import numpy as np
 from OpenGL import GLU
 from config import Keys
+from renderer import PreviewRenderer
+
+from albow.controls import ButtonBase, Label, AttrRef, Button, ValueDisplay
+from albow.table_view import TableView, TableColumn
+from albow.widget import Widget
+from albow.layout import Row, Column
+from albow.fields import TextField
 
 from pymclevel.box import BoundingBox
 from pymclevel.material import materials
+from pymclevel.schematic import MCSchematic
+
+from mceutils import showProgress
+
 import log
 
 class NudgeButton(GLBackground):
@@ -143,7 +141,7 @@ class ThumbView(GLPerspective):
 
     def __init__(self, sch, drawBackground=True, **kw):
         self.drawBackground = drawBackground
-        GLPerspective.__init__(self, **kw)  # self, xmin= -32, xmax=32, ymin= -32, ymax=32, near= -1000, far=1000)
+        GLPerspective.__init__(self, **kw)
         self.far = 16000
         self.schematic = sch
         self.renderer = PreviewRenderer(sch)
@@ -179,11 +177,11 @@ class ThumbView(GLPerspective):
             GL.glLoadIdentity()
             GL.glEnableClientState(GL.GL_TEXTURE_COORD_ARRAY)
             GL.glColor(1.0, 1.0, 1.0, 1.0)
-            GL.glVertexPointer(2, GL.GL_FLOAT, 0, array([-1, -1,
+            GL.glVertexPointer(2, GL.GL_FLOAT, 0, np.array([-1, -1,
                          - 1, 1,
                          1, 1,
                          1, -1, ], dtype='float32'))
-            GL.glTexCoordPointer(2, GL.GL_FLOAT, 0, array([0, 0, 0, 256, 256, 256, 256, 0], dtype='float32'))
+            GL.glTexCoordPointer(2, GL.GL_FLOAT, 0, np.array([0, 0, 0, 256, 256, 256, 256, 0], dtype='float32'))
             e = (GL_TEXTURE_2D,)
             if not self.drawBackground:
                 e += (GL_ALPHA_TEST,)
@@ -269,7 +267,7 @@ class BlockView(GLOrtho):
         glEnable(GL_ALPHA_TEST)
         materials.terrainTexture.bind()
         glEnableClientState(GL_TEXTURE_COORD_ARRAY)
-        glVertexPointer(2, GL_FLOAT, 0, array([-1, -1,
+        glVertexPointer(2, GL_FLOAT, 0, np.array([-1, -1,
                                  - 1, 1,
                                  1, 1,
                                  1, -1, ], dtype='float32'))
@@ -279,7 +277,7 @@ class BlockView(GLOrtho):
         ty = float(texOrigin[1])
 
         glTexCoordPointer(2, GL_FLOAT, 0,
-                        array([
+                        np.array([
                             tx, ty + 16,
                             tx, ty,
                             tx + 16, ty,
@@ -485,16 +483,16 @@ class BlockPicker(Dialog):
         table_view.draw_table_cell = draw_block_table_cell
         table_view.width = panelWidth
         table_view.anchor = "lrbt"
-        self.tableview = table_view
+        self.table_view = table_view
         tableWidget = Widget()
         tableWidget.add(table_view)
         tableWidget.shrink_wrap()
 
-        def wdraw(*args):
+        def w_draw(*args):
             for t in table_icons:
                 t.blockInfo = materials.Air
 
-        tableWidget.draw = wdraw
+        tableWidget.draw = w_draw
         self.blockButton = blockView = BlockThumbView(self.blockInfo)
 
         blockView.centerx = self.centerx
@@ -526,7 +524,7 @@ class BlockPicker(Dialog):
         panel.size = self.size
 
         try:
-            self.tableview.rows.scroll_to_item(self.selectedBlockIndex)
+            self.table_view.rows.scroll_to_item(self.selectedBlockIndex)
         except:
             pass
 
@@ -563,7 +561,7 @@ class BlockPicker(Dialog):
 
             self.matchingBlocks = [block]
             self.selectedBlockIndex = 0
-            self.tableview.rows.scroll_to_item(self.selectedBlockIndex)
+            self.table_view.rows.scroll_to_item(self.selectedBlockIndex)
             self.blockButton.blockInfo = self.blockInfo
 
             return
@@ -594,7 +592,7 @@ class BlockPicker(Dialog):
         else:
             self.selectedBlockIndex = 0
 
-        self.tableview.rows.scroll_to_item(self.selectedBlockIndex)
+        self.table_view.rows.scroll_to_item(self.selectedBlockIndex)
         self.blockButton.blockInfo = self.blockInfo
 
     def key_down(self, event):
@@ -603,10 +601,10 @@ class BlockPicker(Dialog):
         size = len(self.matchingBlocks)
         if k == K_UP:
             self.select_table_index((self.selectedBlockIndex - 1 + size) % size)
-            self.tableview.rows.scroll_to_item(self.selectedBlockIndex)
+            self.table_view.rows.scroll_to_item(self.selectedBlockIndex)
         elif k == K_DOWN:
             self.select_table_index((self.selectedBlockIndex + 1) % size)
-            self.tableview.rows.scroll_to_item(self.selectedBlockIndex)
+            self.table_view.rows.scroll_to_item(self.selectedBlockIndex)
         
 
         # Do normal behavior
@@ -915,13 +913,15 @@ class EditorTool(object):
         pass
 
     def hidePanel(self):
-        if self.panel and self.panel.parent:
-            self.panel.parent.remove(self.panel)
+        if self.panel:
+            if self.panel.parent:
+                self.panel.parent.remove(self.panel)
             self.panel = None
 
     def performWithRetry(self, op, recordUndo=True):
         try:
             op.perform(recordUndo)
-        except MemoryError:
+        except MemoryError as e:
             self.editor.invalidateAllChunks()
             op.perform(recordUndo)
+            raise e

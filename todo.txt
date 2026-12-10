@@ -1,20 +1,5 @@
-go through and remove all the unnecessary imports
-
-go through and remove all the unnecessary semicolons
-
-go through and clean up all the typos and general ide warnings
-
-go through and remove all the commented out code
-
-go through and fix all the deprecated method calls
-
-make release 1.0
-
-
-
-consider adding a redo feature
-
 Brush
+    Add an option to not repeat brush regions in the same stroke, i.e. two replace operations with noise will not try to replace the same block multiple times in the same brush stroke
     Add presets
     Make a separate config for each brush type
     experiment with adding other erode brush algorithms
@@ -27,3 +12,5 @@ level rendering
 Currently unproducible bugs
     Fix potential bug with entity duplication during undo
     Fix random error in BlockRenderer.setAlpha, somehow it caused a crash
+
+Add a redo feature

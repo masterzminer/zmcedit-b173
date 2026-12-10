@@ -4,15 +4,24 @@ Created on Jul 22, 2011
 @author: Rio
 '''
 
-from .mclevelbase import *
+import os
+import sys
+
+from contextlib import closing
+
+import gzip
+
 from .level import MCLevel, EntityLevel
 import numpy as np
 from io import BytesIO
+
 from pymclevel import blockrotation
 from pymclevel.box import BoundingBox
 from pymclevel.material import materials
 from pymclevel import nbt
-import sys
+from pymclevel.nbt import TAG_Compound, TAG_Short, TAG_List, TAG_Byte_Array, TAG_Byte, TAG_String, TAG_Int
+from pymclevel.mclevelbase import Height, Length, Width, Entities, TileEntities, Blocks, Data
+from pymclevel.mclevelbase import ChunkMalformed, decompress_first, unpack_first, exhaust
 
 import log
 
@@ -95,7 +104,7 @@ class MCSchematic (EntityLevel):
         with closing(gzip.GzipFile(fileobj=BytesIO(self.compressedTag))) as g_zipper:
             try:
                 data = g_zipper.read()
-                if data == None: return;
+                if data == None: return
             except Exception as e:
                 data = self.compressedTag
 
@@ -116,7 +125,7 @@ class MCSchematic (EntityLevel):
         self.dataIsPacked = True
 
 
-    #these refer to the blocks array instead of the file's height because rotation swaps the axes
+    # these refer to the blocks array instead of the file's height because rotation swaps the axes
     # this will have an impact later on when editing schematics instead of just importing/exporting
     @property
     @decompress_first
@@ -180,10 +189,10 @@ class MCSchematic (EntityLevel):
 
 
     def packUnpack(self):
-        self.root_tag[Blocks].value = np.swapaxes(self.root_tag[Blocks].value, 0, 2)#yzx to xzy
-        self.root_tag[Data].value = np.swapaxes(self.root_tag[Data].value, 0, 2)#yzx to xzy
+        self.root_tag[Blocks].value = np.swapaxes(self.root_tag[Blocks].value, 0, 2) # yzx to xzy
+        self.root_tag[Data].value = np.swapaxes(self.root_tag[Data].value, 0, 2) # yzx to xzy
         if self.dataIsPacked:
-            self.root_tag[Data].value &= 0xF #discard high bits
+            self.root_tag[Data].value &= 0xF # discard high bits
 
     def packChunkData(self):
         if not self.dataIsPacked:
@@ -329,12 +338,12 @@ class MCSchematic (EntityLevel):
 
     def setBlockDataAt(self, x, y, z, new_data):
         if x < 0 or y < 0 or z < 0: return 0
-        if x >= self.Width or y >= self.Height or z >= self.Length: return 0;
+        if x >= self.Width or y >= self.Height or z >= self.Length: return 0
         self.Data[x, z, y] = (new_data & 0xf)
 
     def blockDataAt(self, x, y, z):
         if x < 0 or y < 0 or z < 0: return 0
-        if x >= self.Width or y >= self.Height or z >= self.Length: return 0;
+        if x >= self.Width or y >= self.Height or z >= self.Length: return 0
         return self.Data[x, z, y]
 
 
@@ -418,7 +427,7 @@ def adjustExtractionParameters(self, box):
         h += y
         y = 0
 
-    if y >= self.Height: return;
+    if y >= self.Height: return
 
     if y + h >= self.Height:
         h -= y + h - self.Height
@@ -431,7 +440,7 @@ def adjustExtractionParameters(self, box):
             w += x
             destX -= x
             x = 0
-        if x >= self.Width: return;
+        if x >= self.Width: return
 
         if x + w >= self.Width:
             w = self.Width - x
@@ -443,7 +452,7 @@ def adjustExtractionParameters(self, box):
             destZ -= z
             z = 0
 
-        if z >= self.Length: return;
+        if z >= self.Length: return
 
         if z + l >= self.Length:
             l = self.Length - z

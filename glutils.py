@@ -21,7 +21,6 @@ Pythonesque wrappers around certain OpenGL functions.
 import arguments
 
 from OpenGL import GL
-from OpenGL.GL.ARB import window_pos
 import numpy as np
 from contextlib import contextmanager
 
@@ -177,7 +176,8 @@ class Texture(object):
 
     def delete(self):
         if self._texID is not None:
-            GL.glDeleteTextures(self._texID)
+            # Explicitly tell OpenGL that this is deleting one texture
+            GL.glDeleteTextures(1, [int(self._texID)])
 
     def bind(self):
         GL.glBindTexture(GL.GL_TEXTURE_2D, self._texID)
@@ -223,7 +223,6 @@ class FramebufferTexture(Texture):
         FBO.glDeleteFramebuffersEXT(1, [buf])
         FBO.glDeleteRenderbuffersEXT(1, [depth_buffer])
         self.enabled = True
-
 
 
 def debugDrawPoint(point):

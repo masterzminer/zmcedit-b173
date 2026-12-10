@@ -3,10 +3,9 @@ Created on Jul 23, 2011
 
 @author: Rio
 '''
-#from mclevelbase import *
 
-from .nbt import *
-from . import nbt
+from pymclevel.nbt import TAG_Short, TAG_List, TAG_Int, TAG_Float, TAG_Byte, TAG_Compound, TAG_String, TAG_Double
+
 from copy import deepcopy
 
 __all__ = "Entity, TileEntity".split(", ")
@@ -145,7 +144,7 @@ class Entity(object):
     def copyWithOffset(cls, entity, copyOffset):
         eTag = deepcopy(entity)
 
-        positionTags = list(map(lambda p, co: nbt.TAG_Double(p.value + co), eTag["Pos"], copyOffset))
+        positionTags = list(map(lambda p, co: TAG_Double(p.value + co), eTag["Pos"], copyOffset))
         eTag["Pos"] = TAG_List(positionTags)
 
         if eTag["id"].value == "Painting":

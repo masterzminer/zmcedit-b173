@@ -16,7 +16,7 @@ class ItemType (object):
     def __str__(self):
         return f"ItemType {self.id}: {self.name}"
 
-class Items (object):
+class Items(object):
     def __init__(self, filename):
         try:
             with open(filename) as f:
@@ -32,7 +32,7 @@ class Items (object):
             try:
                 line = line.strip()
                 if len(line) == 0: continue
-                if line[0] == "#": continue;
+                if line[0] == "#": continue
                 tilde = line[0] == "~"
                 if tilde: 
                     fields = line.split()

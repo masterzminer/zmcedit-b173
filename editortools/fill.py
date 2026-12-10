@@ -12,14 +12,31 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."""
 
+from OpenGL.GL import *
+from pygame.locals import *
 
-
-from .toolbasics import *
+from OpenGL import GL
+import pygame
+import numpy as np
 
 from pymclevel.box import BoundingBox
 from pymclevel.material import materials
+
+from depths import DepthOffset
+
 from config import Keys, FillToolSettings
 import log
+
+from mceutils import setWindowCaption, showProgress
+from glutils import Texture
+
+from editortools.toolbasics import EditorTool, Operation, ToolOptions, BlockButton
+
+from mceutils import alertException, CheckBoxLabel
+
+from albow.controls import Button, Label
+from albow.layout import Column
+from albow.root import Panel
 
 class BlockFillOperation(Operation):
     def __init__(self, editor, destLevel, destBox, blockInfo, blocksToReplace):
@@ -284,7 +301,7 @@ class FillTool(EditorTool):
                 w, h = terrainTexture.data.shape[:2]
                 s = int(float(s) * w / 256.0)
                 t = int(float(t) * h / 256.0)
-                texData = array(terrainTexture.data[t:t + h // 16, s:s + w // 16])
+                texData = np.array(terrainTexture.data[t:t + h // 16, s:s + w // 16])
                 glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_RGBA, w // 16, h // 16, 0, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, texData)
             return _func
 
@@ -292,7 +309,7 @@ class FillTool(EditorTool):
             self.blockTextures[type] = Texture(blockTexFunc(type))
 
     def drawToolReticle(self):
-        if key.get_mods() & KMOD_ALT:
+        if pygame.key.get_mods() & KMOD_ALT:
             # eyedropper mode
             self.editor.drawWireCubeReticle(color=(0.2, 0.6, 0.9, 1.0))
 
@@ -330,7 +347,7 @@ class FillTool(EditorTool):
 
     @property
     def worldTooltipText(self):
-        if key.get_mods() & KMOD_ALT:
+        if pygame.key.get_mods() & KMOD_ALT:
             try:
                 if self.editor.blockFaceUnderCursor is None:
                     return
@@ -347,7 +364,7 @@ class FillTool(EditorTool):
 
     @alertException
     def mouseDown(self, evt, pos, dir):
-        if key.get_mods() & KMOD_ALT:
+        if pygame.key.get_mods() & KMOD_ALT:
             id = self.editor.level.blockAt(*pos)
             data = self.editor.level.blockDataAt(*pos)
 

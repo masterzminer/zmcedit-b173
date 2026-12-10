@@ -1,6 +1,3 @@
-
-# vim:set sw=2 sts=2 ts=2:
-
 """
 Named Binary Tag library. Serializes and deserializes TAG_* objects
 to and from binary data. Load a Minecraft level by calling nbt.load().
@@ -95,8 +92,7 @@ class TAG_Value(object):
 
     def saveGzipped(self, filename, compresslevel=1):
         sio = BytesIO()
-        #atomic write
-        try: os.rename(filename, filename + ".old");
+        try: os.rename(filename, filename + ".old")
         except Exception as e:
             pass
 
@@ -114,9 +110,9 @@ class TAG_Value(object):
                 log.error(e)
                 return
 
-        try: os.remove(filename + ".old");
+        try: os.remove(filename + ".old")
         except Exception as e:
-            pass;
+            pass
 
 class TAG_Byte(TAG_Value):
     tag = 1
@@ -214,8 +210,8 @@ class TAG_Int_Array(TAG_Byte_Array):
 
 
     def write_value(self, buf):
-        valuestr = self.value.tostring()
-        buf.write(struct.pack(self.fmt % (len(valuestr),), len(valuestr) / 4, valuestr))
+        value_string = self.value.tostring()
+        buf.write(struct.pack(self.fmt % (len(value_string),), len(value_string) / 4, value_string))
 
 class TAG_Short_Array(TAG_Int_Array):
     """An array of ints"""
@@ -339,14 +335,14 @@ class TAG_Compound(TAG_Value, collections.abc.MutableMapping):
                 return key
         raise KeyError("Key {0} not found in tag {1}".format(k, self))
 
-    def __iter__(self):             return map(lambda x:x.name, self.value);
-    def __contains__(self, k):return k in [x.name for x in self.value];
+    def __iter__(self):             return map(lambda x:x.name, self.value)
+    def __contains__(self, k):return k in [x.name for x in self.value]
     def __len__(self):                return self.value.__len__()
 
 
     def __setitem__(self, k, v):
         """Automatically wraps lists and tuples in a TAG_List, and wraps strings
-        and unicodes in a TAG_String."""
+        and unicode in a TAG_String."""
         if isinstance(v, (list, tuple)):
             v = TAG_List(v)
         elif isinstance(v, str):
@@ -354,12 +350,12 @@ class TAG_Compound(TAG_Value, collections.abc.MutableMapping):
 
         if not (v.__class__ in list(tag_classes.values())): raise TypeError("Invalid type %s for TAG_Compound" % v.__class__)
         """remove any items already named "k".    """
-        olditems = [x for x in self.value if x.name == k]
-        for i in olditems: self.value.remove(i)
+        old_items = [x for x in self.value if x.name == k]
+        for i in old_items: self.value.remove(i)
         self.value.append(v)
         v.name = k
 
-    def __delitem__(self, k): self.value.__delitem__(self.value.index(self[k]));
+    def __delitem__(self, k): self.value.__delitem__(self.value.index(self[k]))
 
     def add(self, v):
         self[v.name] = v
@@ -433,8 +429,8 @@ class TAG_List(TAG_Value, collections.abc.MutableSequence):
 
     """ collection methods """
     def __iter__(self):             return iter(self.value)
-    def __contains__(self, k):return k in self.value;
-    def __getitem__(self, i): return self.value[i];
+    def __contains__(self, k):return k in self.value
+    def __getitem__(self, i): return self.value[i]
     def __len__(self):                return len(self.value)
 
     def __setitem__(self, i, v):
@@ -480,15 +476,15 @@ tag_classes = {
 
 import zlib
 def gunzip(data):
-    #strip off the header and use negative WBITS to tell zlib there's no header
+    # strip off the header and use negative WBITS to tell zlib there's no header
     return zlib.decompress(data[10:], -zlib.MAX_WBITS)
 
 def loadFile(filename):
     with open(filename, "rb") as f:
-        inputdata = f.read()
-    data = inputdata
+        input_data = f.read()
+    data = input_data
     try:
-        data = gunzip(inputdata)
+        data = gunzip(input_data)
     except IOError:
         log.error(f"File {filename} not zipped")
 
@@ -513,7 +509,6 @@ def load(filename="", buf=None):
         return loadFile(filename)
     if isinstance(buf, str): buf = np.fromstring(buf, np.uint8)
     data = buf
-    #if buf != None: data = buf
     if not len(buf):
         raise NBTFormatError("Asked to load root tag of zero length")
 

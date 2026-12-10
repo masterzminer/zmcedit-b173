@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-#!/usr/bin/env python
-# -*- coding: utf8 -*_
 """
 mcedit.py
 
@@ -23,10 +21,14 @@ import sys
 if arguments.LOG_LEVEL == LogLevel.TRACE or arguments.LOG_LEVEL == LogLevel.DEBUG:
     OpenGL.ERROR_CHECKING = False
 
-import albow
-from albow.dialogs import Dialog, alert
+from albow.dialogs import Dialog, alert, ask
 from albow.openglwidgets import GLViewport
 from albow.root import RootWidget, schedule as albow_schedule, SaveAndExitException
+from albow.layout import Column, Row
+from albow.widget import Widget
+from albow.table_view import TableView, TableColumn
+from albow.controls import Button, Label
+
 from config import LastDir, Keys, WorldKeys, ToolKeys, Controls, Settings, RecentWorlds, save_config
 from config_classes import Setting
 import directories
@@ -43,7 +45,6 @@ import numpy as np
 from OpenGL import GL
 import os.path
 import pygame
-import pymclevel
 import release
 import sys
 import traceback
@@ -60,12 +61,12 @@ MCBetaLevel.loadedChunkLimit = 0
 ESCAPE = '\033'
 
 
-class FileOpener(albow.Widget):
+class FileOpener(Widget):
     is_gl_container = True
 
     def __init__(self, mcedit: MCEdit, *args, **kwargs):
         kwargs['rect'] = mcedit.rect
-        albow.Widget.__init__(self, *args, **kwargs)
+        Widget.__init__(self, *args, **kwargs)
         self.anchor = 'tlbr'
         self.mcedit = mcedit
         self.contentRow = None
@@ -74,13 +75,13 @@ class FileOpener(albow.Widget):
     def reset_content_row(self):
         helpColumn = []
 
-        label = albow.Label(f"{Keys.forward} {Keys.left} {Keys.back} {Keys.right} {Keys.up} {Keys.down}".upper() + " to move")
+        label = Label(f"{Keys.forward} {Keys.left} {Keys.back} {Keys.right} {Keys.up} {Keys.down}".upper() + " to move")
         label.anchor = 'whrt'
         label.align = 'r'
         helpColumn.append(label)
 
         def addHelp(text):
-            label = albow.Label(text)
+            label = Label(text)
             label.anchor = 'whrt'
             label.align = "r"
             helpColumn.append(label)
@@ -91,7 +92,7 @@ class FileOpener(albow.Widget):
         addHelp("Hold SHIFT to move along a major axis")
         addHelp("Hold ALT for details")
 
-        helpColumn = albow.Column(helpColumn, align="r")
+        helpColumn = Column(helpColumn, align="r")
         helpColumn.topright = self.topright
         helpColumn.anchor = "whrt"
         self.add(helpColumn)
@@ -101,16 +102,16 @@ class FileOpener(albow.Widget):
         infoButtonsColumn.bottomright = self.bottomright
         self.add(infoButtonsColumn)
 
-        keysColumn = [albow.Label("")]
+        keysColumn = [Label("")]
         buttonsColumn = [leveleditor.ControlPanel.getHeader()]
-        extra_column = [albow.Label("")]
+        extra_column = [Label("")]
 
         short_names = []
         for world in self.mcedit.recentWorlds():
             shortname = os.path.basename(world)
             try:
-                if pymclevel.MCBetaLevel.isLevel(world):
-                    lev = pymclevel.MCBetaLevel(world)
+                if MCBetaLevel.isLevel(world):
+                    lev = MCBetaLevel(world)
                     shortname = lev.LevelName
                     if lev.LevelName != lev.displayName:
                         shortname = "{0} ({1})".format(lev.LevelName, lev.displayName)
@@ -154,7 +155,7 @@ class FileOpener(albow.Widget):
         if self.contentRow:
             self.remove(self.contentRow)
 
-        contentRow = albow.Row((commandRow, albow.Label("      "), sideColumn))
+        contentRow = Row((commandRow, Label("      "), sideColumn))
         contentRow.center = self.center
         contentRow.anchor = "rh"
         self.add(contentRow)
@@ -188,8 +189,8 @@ class FileOpener(albow.Widget):
                 self.mcedit.loadFile(filename)
                 return True
         except Exception as e:
-            traceback.print_exc()
             log.error('Error during promptOpenAndLoad: {0!r}'.format(e))
+            raise e
 
     def createNewWorld(self):
         self.parent.createNewWorld()
@@ -426,28 +427,28 @@ class KeyConfigPanel(Dialog):
     def __init__(self, mcedit):
         Dialog.__init__(self)
         self.mcedit = mcedit
-        keyConfigTable = albow.TableView(columns=[albow.TableColumn("Command", 400, "l"), albow.TableColumn("Assigned Key", 150, "r")])
+        keyConfigTable = TableView(columns=[TableColumn("Command", 400, "l"), TableColumn("Assigned Key", 150, "r")])
         keyConfigTable.num_rows = lambda: len(self.keyConfigKeys)
         keyConfigTable.row_data = self.getRowData
         keyConfigTable.row_is_selected = lambda x: x == self.selectedKeyIndex
         keyConfigTable.click_row = self.selectTableRow
-        tableWidget = albow.Widget()
+        tableWidget = Widget()
         tableWidget.add(keyConfigTable)
         tableWidget.shrink_wrap()
 
         self.keyConfigTable = keyConfigTable
 
-        buttonRow = (albow.Button("Assign Key...", action=self.askAssignSelectedKey),
-                     albow.Button("Done", action=self.dismiss))
+        buttonRow = (Button("Assign Key...", action=self.askAssignSelectedKey),
+                     Button("Done", action=self.dismiss))
 
-        buttonRow = albow.Row(buttonRow)
+        buttonRow = Row(buttonRow)
 
         choiceButton = mceutils.ChoiceButton(list(self.presets.keys()), choose=self.choosePreset)
 
-        choiceRow = albow.Row((albow.Label("Presets: "), choiceButton))
+        choiceRow = Row((Label("Presets: "), choiceButton))
         self.choiceButton = choiceButton
 
-        col = albow.Column((tableWidget, choiceRow, buttonRow))
+        col = Column((tableWidget, choiceRow, buttonRow))
         self.add(col)
         self.shrink_wrap()
 
@@ -495,7 +496,7 @@ class KeyConfigPanel(Dialog):
 
         if labelString is None:
             labelString = f"Press a key to assign to the action \"{keySetting}\"\n\nPress ESC to cancel."
-        label = albow.Label(labelString)
+        label = Label(labelString)
         panel.add(label)
         panel.shrink_wrap()
 
@@ -559,7 +560,7 @@ class GraphicsPanel(Panel):
         
         enableVsyncRow = mceutils.CheckBoxLabel("Enable vsync", ref=Settings.vsync, tooltipText="Enable vsync for consistent fps")
 
-        settingsColumn = albow.Column((fastLeavesRow,
+        settingsColumn = Column((fastLeavesRow,
                                   roughGraphicsRow,
                                   enableMouseLagRow,
                                   enableVsyncRow,
@@ -568,17 +569,17 @@ class GraphicsPanel(Panel):
                                   bufferLimitRow,
                                   ), align='r')
 
-        settingsColumn = albow.Column((albow.Label("Settings"),
+        settingsColumn = Column((Label("Settings"),
                                  settingsColumn))
 
-        settingsRow = albow.Row((settingsColumn,))
+        settingsRow = Row((settingsColumn,))
 
-        optionsColumn = albow.Column((settingsRow, albow.Button("OK", action=mcedit.removeGraphicOptions)))
+        optionsColumn = Column((settingsRow, Button("OK", action=mcedit.removeGraphicOptions)))
         self.add(optionsColumn)
         self.shrink_wrap()
 
     def _reloadTextures(self, pack):
-        if hasattr(pymclevel.materials, "terrainTexture"):
+        if hasattr(materials, "terrainTexture"):
             self.mcedit.displayContext.loadTextures()
 
 class OptionsPanel(Dialog):
@@ -617,11 +618,14 @@ class OptionsPanel(Dialog):
             "This setting may or may not fix mouse behavior depending on how the os handles the mouse. " \
             "With this disabled, no additional hack fix will be applied, and the mouse will move around the window while staying hidden.")
          
-        menuStarsRow = mceutils.CheckBoxLabel("Hide Menu Stars", ref=Settings.hide_menu_stars, invert=True,
+        menuStarsRow = mceutils.CheckBoxLabel("Hide Menu Stars", ref=Settings.hide_menu_stars,
             tooltipText="Hide the stars in the main menu")
         
         oldFileBrowserRow = mceutils.CheckBoxLabel("Old File Browser", ref=Settings.use_old_file_browser,
             tooltipText="Use the built in file browser instead of an os native browser")
+
+        ignore_error_warnings_row = mceutils.CheckBoxLabel("Ignore Error Warnings", ref=Settings.ignore_error_warnings,
+            tooltipText="Ignore errors when MC Edit encounters them, otherwise errors will prompt for what to do when they occur")
 
         spaceHeightRow = mceutils.IntInputRow("Low Detail Height", ref=Settings.space_height,
             tooltipText="When you are this far above the top of the world, move fast and use low-detail mode")
@@ -651,17 +655,18 @@ class OptionsPanel(Dialog):
             centerMouseFixRow,
             menuStarsRow,
             oldFileBrowserRow,
+            ignore_error_warnings_row,
         )
 
-        right_col = albow.Column(options, align='r')
-        left_col = albow.Column(inputs, align='r')
+        right_col = Column(options, align='r')
+        left_col = Column(inputs, align='r')
 
-        optionsColumn = albow.Column((albow.Label("Options"),
-                                albow.Row((left_col, right_col), align="t")))
+        optionsColumn = Column((Label("Options"),
+                                Row((left_col, right_col), align="t")))
 
-        settingsRow = albow.Row((optionsColumn,))
+        settingsRow = Row((optionsColumn,))
 
-        optionsColumn = albow.Column((settingsRow, albow.Button("OK", action=self.closeSettings)))
+        optionsColumn = Column((settingsRow, Button("OK", action=self.closeSettings)))
 
         self.add(optionsColumn)
         self.shrink_wrap()
@@ -792,17 +797,17 @@ class MCEdit(GLViewport):
         self.setRecentWorlds(new_recent_worlds)
 
     def setRecentWorlds(self, worlds):
-        RecentWorlds.set_list([str(s) for s in worlds]);
+        RecentWorlds.set_list([str(s) for s in worlds])
     
     def makeSideColumn(self, reset_parent):
         items = (
-            albow.Button("Keys", action=self.showKeyConfig),
-            albow.Button("Graphics", action=self.showGraphicOptions),
-            albow.Button("Options", action=self.showOptions),
+            Button("Keys", action=self.showKeyConfig),
+            Button("Graphics", action=self.showGraphicOptions),
+            Button("Options", action=self.showOptions),
             FilterControls(reload=reset_parent)
         )
 
-        return albow.Column(items)
+        return Column(items)
 
     def makeInfoButtonsColumn(self):
         def showLicense():
@@ -811,37 +816,37 @@ class MCEdit(GLViewport):
         readmePath = directories.INSTALL_ROOT / "README.md"
 
         column = ([
-            albow.Button(
+            Button(
                 "zMCEdit-b173 Repo",
                 lambda: platform_open("https://github.com/masterzminer/zmcedit-b173")
             ),
-            albow.Button(
+            Button(
                 "Source of zMCEdit-b173 fork",
                 lambda: platform_open("https://github.com/Khroki/mcedit-old/releases/tag/0.1.5")
             ),
-            albow.Button(
+            Button(
                 "Original MC Edit Repo",
                 lambda: platform_open("http://www.github.com/mcedit/mcedit")
             ),
-            albow.Button(
+            Button(
                 "View Readme",
                 lambda: platform_open(readmePath)
             ),
-            albow.Button(
+            Button(
                 "License",
                 showLicense
             ),
-            albow.Button(
+            Button(
                 "View Install Folder",
                 lambda: platform_open(directories.INSTALL_ROOT)
             ),
-            albow.Button(
+            Button(
                 "View Config Folder",
                 lambda: platform_open(directories.CONFIG)
             )
         ])
 
-        return albow.Column(column, align="r")
+        return Column(column, align="r")
 
     def resized(self, dw, dh):
         """
@@ -894,7 +899,7 @@ class MCEdit(GLViewport):
             self.add(self.editor)
 
             self.focus_switch = self.editor
-            albow.alert("World created. To expand this infinite world, explore the world in Minecraft or use the Chunk Control tool to add or delete chunks.")
+            alert("World created. To expand this infinite world, explore the world in Minecraft or use the Chunk Control tool to add or delete chunks.")
 
     def removeEditor(self):
         self.remove(self.editor)
@@ -930,7 +935,7 @@ class MCEdit(GLViewport):
 
     def confirm_quit(self):
         if self.editor.unsavedEdits:
-            result = albow.ask("There are {0} unsaved changes.".format(self.editor.unsavedEdits),
+            result = ask("There are {0} unsaved changes.".format(self.editor.unsavedEdits),
                      responses=["Save and Quit", "Quit", "Cancel"])
             if result == "Save and Quit":
                 self.saveAndQuit()
@@ -964,12 +969,12 @@ class MCEdit(GLViewport):
         root_widget.add(mcedit)
         root_widget.focus_switch = mcedit
         if 0 == len(materials.yamlDatas):
-            albow.alert("Failed to load minecraft.yaml. Check the console window for details.")
+            alert("Failed to load minecraft.yaml. Check the console window for details.")
 
         self.root_widget = root_widget
 
         if Settings.close_minecraft_warning.v:
-            answer = albow.ask("Warning: You must close Minecraft completely before editing. Save corruption may result", ["Don't remind me again.", "OK"], default=1, cancel=1)
+            answer = ask("Warning: You must close Minecraft completely before editing. Save corruption may result", ["Don't remind me again.", "OK"], default=1, cancel=1)
             if answer == "Don't remind me again.":
                 Settings.close_minecraft_warning.set(False)
 

@@ -1,5 +1,8 @@
 
-from pymclevel.material import materials, faceDirections, FaceYIncreasing
+
+from pymclevel.material import materials
+from pymclevel.faces import faceDirections, Face
+
 from collections import deque
 import datetime
 import numpy as np
@@ -34,11 +37,11 @@ def perform(level, box, options):
         coords = np.vstack(tuple(coords))
 
         def processCoords(coords):
-            newcoords = deque()
+            new_coords = deque()
 
             for (x, y, z) in coords:
                 for _dir, offsets in faceDirections:
-                    if _dir == FaceYIncreasing:
+                    if _dir == Face.YIncreasing:
                         continue
 
                     dx, dy, dz = offsets
@@ -49,9 +52,9 @@ def perform(level, box, options):
                     nx, ny, nz = p
                     if level.blockAt(nx, ny, nz) == 0:
                         level.setBlockAt(nx, ny, nz, waterID)
-                        newcoords.append(p)
+                        new_coords.append(p)
 
-            return newcoords
+            return new_coords
 
         def spread(coords):
             while len(coords):

@@ -12,19 +12,42 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."""
 
+from OpenGL.GL import *
+from pygame.locals import *
 
-
+import numpy as np
+from OpenGL import GL
+import pygame
 from collections import defaultdict
-from .fill import FillTool, BlockFillOperation
-import tempfile
-from .toolbasics import *
+from .fill import BlockFillOperation
+import mcplatform
+import operator
+from pygame import mouse
 
 from pymclevel.box import BoundingBox, FloatBox
 from pymclevel.material import materials
+from pymclevel.mclevelbase import ChunkNotPresent
+from pymclevel.infiniteworld import MCBetaLevel
+from pymclevel.items import items as mc_items
+from pymclevel import material
 
-from config import SelectToolSettings, ColorSettings
+from albow.dialogs import ask
+from albow.theme import root as theme_root
+
+from config import SelectToolSettings, ColorSettings, Settings
 import log
 
+from depths import DepthOffset
+
+from mceutils import setWindowCaption, showProgress, drawCube, drawFace, drawTerrainCuttingWire
+
+from editortools.toolbasics import EditorTool, Operation, ToolOptions, NudgeButton
+
+from mceutils import alertException, ChoiceButton, CheckBoxLabel, IntInputRow
+
+from albow.controls import Button, Label
+from albow.layout import Row, Column
+from albow.root import Panel
 
 def parseValues(colorValues):
     if colorValues is None:
@@ -121,7 +144,6 @@ class SelectionToolPanel(Panel):
         deleteBlocksButton.tooltipText = "Fill the selection with Air. Shortcut: DELETE"
         deleteEntitiesButton = Button("Delete Entities", action=self.tool.deleteEntities)
         deleteEntitiesButton.tooltipText = "Remove all entities within the selection"
-        # deleteTileEntitiesButton = Button("Delete TileEntities", action=self.tool.deleteTileEntities)
         analyzeButton = Button("Analyze", action=self.tool.analyzeSelection)
         analyzeButton.tooltipText = "Count the different blocks and entities in the selection and display the totals."
         cutButton = Button("Cut", action=self.tool.cutSelection)
@@ -260,8 +282,7 @@ class SelectionTool(EditorTool):
             box = self.selectionBoxInProgress()
             if box:
                 size = "{s[0]} W x {s[2]} L x {s[1]} H".format(s=box.size)
-                text = size
-            if key.get_mods() & KMOD_ALT:
+            if pygame.key.get_mods() & KMOD_ALT:
                 if size:
                     return size
                 elif self.dragResizeFace is not None:
@@ -273,7 +294,7 @@ class SelectionTool(EditorTool):
                 return self.worldTooltipForBlock(pos) or size
 
         except Exception as e:
-            traceback.print_exc()
+            log.error("Error building world tooltip")
             return repr(e)
 
     def worldTooltipForBlock(self, pos):
@@ -310,7 +331,7 @@ class SelectionTool(EditorTool):
                     if len(d):
                         items = sorted((v, k) for (k, v) in d.items())
                         try:
-                            top = pymclevel.items.items.findItem(items[0][1]).name
+                            top = mc_items.findItem(items[0][1]).name
                         except Exception as e:
                             top = repr(e)
                         return "{0} contains {len} items. (Mostly {top}) \n\nDouble-click to edit {0}.".format(containerID, len=len(d), top=top)
@@ -350,14 +371,13 @@ class SelectionTool(EditorTool):
     def updateSelectionColor(self):
 
         self.selectionColor = GetSelectionColor()
-        from albow import theme
-        theme.root.sel_color = tuple(int(x * 112) for x in self.selectionColor)
+        theme_root.sel_color = tuple(int(x * 112) for x in self.selectionColor)
 
     # --- Nudge functions ---
 
     @alertException
     def nudgeBlocks(self, dir):
-        if key.get_mods() & KMOD_SHIFT:
+        if pygame.key.get_mods() & KMOD_SHIFT:
             dir = list(map(operator.mul, dir, (16, 16, 16)))
         op = NudgeBlocksOperation(self.editor, self.selectionBox(), dir)
 
@@ -366,7 +386,7 @@ class SelectionTool(EditorTool):
         self.editor.addUnsavedEdit()
 
     def nudgeSelection(self, dir):
-        if key.get_mods() & KMOD_SHIFT:
+        if pygame.key.get_mods() & KMOD_SHIFT:
             dir = list(map(operator.mul, dir, (16, 16, 16)))
 
         points = self.getSelectionPoints()
@@ -378,12 +398,11 @@ class SelectionTool(EditorTool):
 
         op = NudgeSelectionOperation(self, dir)
         self.performWithRetry(op)
-        # self.editor.addOperation(op)
 
     def nudgePoint(self, p, n):
         if self.selectionBox() is None:
             return
-        if key.get_mods() & KMOD_SHIFT:
+        if pygame.key.get_mods() & KMOD_SHIFT:
             n = list(map(operator.mul, n, (16, 16, 16)))
         self.setSelectionPoint(p, list(map(operator.add, self.getSelectionPoint(p), n)))
 
@@ -434,7 +453,6 @@ class SelectionTool(EditorTool):
         self.sizeLabel.anchor = "twh"
         self.sizeLabel.tooltipText = "{0:n} blocks".format(self.selectionBox().volume)
 
-        # self.nudgePanelColumn = Column( (self.sizeLabel, self.nudgeRow) )
         self.nudgePanel.top = self.nudgePanel.left = 0
 
         self.nudgePanel.add(self.sizeLabel)
@@ -504,7 +522,6 @@ class SelectionTool(EditorTool):
 
     @property
     def statusText(self):
-        # return "selectionInProgress {0} clickSelectionInProgress {1}".format(self.selectionInProgress, self.clickSelectionInProgress)
         if self.selectionInProgress:
             pd = self.editor.blockFaceUnderCursor
             if pd:
@@ -540,8 +557,6 @@ class SelectionTool(EditorTool):
     dragResizePosition = None
 
     def mouseDown(self, evt, pos, direction):
-        # self.selectNone()
-
         pos = self.clampPos(pos)
         if self.selectionBox() and not self.selectionInProgress:
             face, point = self.boxFaceUnderCursor(self.selectionBox())
@@ -550,7 +565,6 @@ class SelectionTool(EditorTool):
                 self.dragResizeFace = face
                 self.dragResizeDimension = self.findBestTrackingPlane(face)
 
-                # point = map(int, point)
                 self.dragResizePosition = point[self.dragResizeDimension]
 
                 return
@@ -620,7 +634,7 @@ class SelectionTool(EditorTool):
         if self.selectionInProgress or self.clickSelectionInProgress:
             return self.selectionBoxForCorners(pos, self.dragStartPoint)
 
-# requires a selection
+    # requires a selection
     def dragResizePoint(self):
         # returns a point representing the intersection between the mouse ray
         # and an imaginary plane perpendicular to the dragged face
@@ -707,7 +721,7 @@ class SelectionTool(EditorTool):
                     # draw highlighted block faces when nudging
                     if (widget.parent == n or widget == n):
                         glEnable(GL_BLEND)
-                        nudge_faces = array([
+                        nudge_faces = np.array([
                                selectionBox.minx, selectionBox.miny, selectionBox.minz,
                                selectionBox.minx, selectionBox.maxy, selectionBox.minz,
                                selectionBox.minx, selectionBox.maxy, selectionBox.maxz,
@@ -810,7 +824,6 @@ class SelectionTool(EditorTool):
                     glDisable(GL_DEPTH_TEST)
 
         pos, direction = self.editor.blockFaceUnderCursor
-        x, y, z = pos
         selectionColor = [a * a * a * a for a in self.selectionColor]
 
         # draw a colored box representing the possible selection
@@ -824,7 +837,7 @@ class SelectionTool(EditorTool):
             box = self.selectionBoxForCorners(otherCorner, pos)
             if self.chunkMode:
                 box = box.chunkBox(self.editor.level)
-                if key.get_mods() & KMOD_ALT:
+                if pygame.key.get_mods() & KMOD_ALT:
                     selectionColor = [1., 0., 0.]
             self.editor.drawConstructionCube(box, selectionColor + [self.alpha, ])
         else:
@@ -913,7 +926,7 @@ class SelectionTool(EditorTool):
             self.hideNudgePanel()
 
     def getSelectionPoint(self, pointNumber):
-        return (self.bottomLeftPoint, self.topRightPoint)[pointNumber]  # lisp programmers think this doesn't evaluate 'self.topRightPoint' - lol!
+        return (self.bottomLeftPoint, self.topRightPoint)[pointNumber]
 
     def getSelectionPoints(self):
         return [self.bottomLeftPoint, self.topRightPoint]

@@ -6,16 +6,20 @@ Created on Jul 22, 2011
 @author: Rio
 '''
 
+import os
 
-from .mclevelbase import *
 from collections import defaultdict
-from . import material
 import numpy as np
+
+from pymclevel import nbt
+from pymclevel import material
+from pymclevel import blockrotation
 from pymclevel.box import BoundingBox
 from pymclevel.material import materials
-from pymclevel import material
+from pymclevel.mclevelbase import exhaust, ChunkNotPresent
+from pymclevel.entity import Entity, TileEntity
+from pymclevel.nbt import TAG_Compound
 
-from pymclevel import blockrotation
 import itertools
 
 import log
@@ -43,7 +47,7 @@ def extractHeights(array):
     non-zero value in each y-column into heightMap
     """
 
-    #The fastest way I've found to do this is to make a boolean array with >0,
+    # The fastest way I've found to do this is to make a boolean array with >0,
     # then turn it upside down with ::-1 and use argmax to get the _first_ nonzero
     # from each column.
 
@@ -54,8 +58,8 @@ def extractHeights(array):
     heights = np.argmax((array>0)[..., ::-1], 2)
     heights = array.shape[2] - heights
 
-    #if the entire column is air, argmax finds the first air block and the result is a top height column
-    #top height columns won't ever have air in the top block so we can find air columns by checking for both
+    # if the entire column is air, argmax finds the first air block and the result is a top height column
+    # top height columns won't ever have air in the top block so we can find air columns by checking for both
     heights[(array[..., -1]==0) & (heights == array.shape[2])] = 0
 
     heightMap[:] = heights
@@ -77,8 +81,8 @@ def getSlices(box, height):
     In all other places, including an entity's 'Pos', the order is x,y,z. 
     """
     
-    #when yielding slices of chunks on the edge of the box, adjust the 
-    #slices by an offset
+    # when yielding slices of chunks on the edge of the box, adjust the 
+    # slices by an offset
     min_x_off, min_z_off = box.minx - (box.mincx << 4), box.minz - (box.mincz << 4)
     max_x_off, max_z_off = box.maxx - (box.maxcx << 4) + 16, box.maxz - (box.maxcz << 4) + 16
 
@@ -97,8 +101,6 @@ def getSlices(box, height):
         if cx == box.maxcx - 1:
             localMaxX = max_x_off
         newMinX = localMinX + (cx << 4) - box.minx
-        newMaxX = localMaxX + (cx << 4) - box.minx
-
 
         for cz in range(box.mincz, box.maxcz):
             localMinZ = 0
@@ -108,7 +110,6 @@ def getSlices(box, height):
             if cz == box.maxcz - 1:
                 localMaxZ = max_z_off
             newMinZ = localMinZ + (cz << 4) - box.minz
-            newMaxZ = localMaxZ + (cz << 4) - box.minz
             slices, point = (
                 (slice(localMinX, localMaxX), slice(localMinZ, localMaxZ), slice(miny, maxy)),
                 (newMinX, newMinY, newMinZ)
@@ -203,7 +204,7 @@ class MCLevel(object):
     def addTileEntity(self, entityTag): pass
     def getEntitiesInBox(self, box): return []
     def getTileEntitiesInBox(self, box): return []
-    def copyEntitiesFromIter(self, *args, **kw): yield;
+    def copyEntitiesFromIter(self, *args, **kw): yield
     def removeEntitiesInBox(self, box): pass
     def removeTileEntitiesInBox(self, box): pass
     
@@ -229,7 +230,7 @@ class MCLevel(object):
         """ pass a list of chunk coordinate tuples to get an iterator yielding
         McChunks. pass nothing for an iterator of every chunk in the level. 
         the chunks are automatically loaded."""
-        if chunks is None: chunks = self.allChunks;
+        if chunks is None: chunks = self.allChunks
         return (self.getChunk(cx, cz) for (cx, cz) in chunks if self.containsChunk(cx, cz))
 
 
@@ -246,7 +247,6 @@ class MCLevel(object):
         cx: The chunk x coordinate, not block coordinate
         cy: The chunk y coordinate, not block coordinate
         """
-
         
         f = FakeChunk()
         f.world = self
@@ -265,19 +265,19 @@ class MCLevel(object):
 
         f.Entities, f.TileEntities = self._getFakeChunkEntities(cx, cz)
 
-
-
         f.root_tag = TAG_Compound()
 
         return f
 
     def getAllChunkSlices(self):
+        from pymclevel.infiniteworld import ChunkMalformed, ChunkNotPresent
+
         slices = (slice(None), slice(None), slice(None),)
         box = self.bounds
         x, y, z = box.origin
 
-        for cpos in self.allChunks:
-            xPos, zPos = cpos
+        for c_pos in self.allChunks:
+            xPos, zPos = c_pos
             try:
                 chunk = self.getChunk(xPos, zPos)
             except (ChunkMalformed, ChunkNotPresent):
@@ -316,7 +316,7 @@ class MCLevel(object):
                 z >= 0 and z < self.Length)
 
     def containsChunk(self, cx, cz):
-        #w+15 to allow non 16 aligned schematics
+        # w+15 to allow non 16 aligned schematics
         return (cx >= 0 and cx < (self.Width + 15 >> 4) and
                 cz >= 0 and cz < (self.Length + 15 >> 4))
 
@@ -331,20 +331,17 @@ class MCLevel(object):
 
 
     def fakeBlocksForChunk(self, cx, cz):
-        #return a 16x16xH block array for rendering. Levels can
-        #just return the chunk data.  other levels need to reorder the
-        #indices and return a slice of the blocks.
+        # return a 16x16xH block array for rendering. Levels can
+        # just return the chunk data.  other levels need to reorder the
+        # indices and return a slice of the blocks.
 
         cxOff = cx << 4
         czOff = cz << 4
         b = self.Blocks[cxOff:cxOff + 16, czOff:czOff + 16, 0:self.Height, ]
-        #(w, l, h) = b.shape
-        #if w<16 or l<16:
-        #    b = resize(b, (16,16,h) )
         return b
 
     def fakeDataForChunk(self, cx, cz):
-        #Data is emulated for flexibility
+        # Data is emulated for flexibility
         cxOff = cx << 4
         czOff = cz << 4
 
@@ -360,32 +357,32 @@ class MCLevel(object):
 
     def setSkylightAt(self, *args): pass
 
-    def setBlockDataAt(self, x, y, z, newdata): pass
+    def setBlockDataAt(self, x, y, z, new_data): pass
 
-    def blockDataAt(self, x, y, z): return 0;
+    def blockDataAt(self, x, y, z): return 0
 
-    def blockLightAt(self, x, y, z): return 15;
+    def blockLightAt(self, x, y, z): return 15
 
     def blockAt(self, x, y, z):
         if x < 0 or y < 0 or z < 0: return 0
-        if x >= self.Width or y >= self.Height or z >= self.Length: return 0;
+        if x >= self.Width or y >= self.Height or z >= self.Length: return 0
         return self.Blocks[x, z, y]
 
     def setBlockAt(self, x, y, z, blockID):
         if x < 0 or y < 0 or z < 0: return 0
-        if x >= self.Width or y >= self.Height or z >= self.Length: return 0;
+        if x >= self.Width or y >= self.Height or z >= self.Length: return 0
         self.Blocks[x, z, y] = blockID
 
     # --- Fill and Replace ---
     def blockReplaceTable(self, blocksToReplace):
-        blocktable = np.zeros((256, 16), dtype='bool')
+        block_table = np.zeros((256, 16), dtype='bool')
         for b in blocksToReplace:
             if b.hasVariants:
-                blocktable[b.ID, b.blockData] = True
+                block_table[b.ID, b.blockData] = True
             else:
-                blocktable[b.ID] = True
+                block_table[b.ID] = True
 
-        return blocktable
+        return block_table
 
     def fillBlocksIter(self, box, blockInfo, blocksToReplace=[]):
         self.fillBlocks(box, blockInfo, blocksToReplace)
@@ -426,7 +423,7 @@ class MCLevel(object):
     # --- Transformations ---
     def rotateLeft(self):
         self.Blocks = np.swapaxes(self.Blocks, 1, 0)[:, ::-1, :] #x=z; z=-x
-        pass;
+        pass
 
     def roll(self):
         self.Blocks = np.swapaxes(self.Blocks, 2, 0)[:, :, ::-1] #x=y; y=-x
@@ -448,17 +445,17 @@ class MCLevel(object):
 
     def copyBlocksFromFiniteToFinite(self, sourceLevel, sourceBox, destinationPoint, blocksToCopy):
         # assume destinationPoint is entirely within this level, and the size of sourceBox fits entirely within it.
-        sourcex, sourcey, sourcez = list(map(slice, sourceBox.origin, sourceBox.maximum))
+        source_x, source_y, source_z = list(map(slice, sourceBox.origin, sourceBox.maximum))
         destCorner2 = list(map(lambda a, b:a + b, sourceBox.size, destinationPoint))
-        destx, desty, destz = list(map(slice, destinationPoint, destCorner2))
+        dest_x, dest_y, dest_z = list(map(slice, destinationPoint, destCorner2))
 
         sourceData = None
         if hasattr(sourceLevel, 'Data'):
-            sourceData = sourceLevel.Data[sourcex, sourcez, sourcey]
-        convertedSourceBlocks, convertedSourceData = self.convertBlocksFromLevel(sourceLevel, sourceLevel.Blocks[sourcex, sourcez, sourcey], sourceData)
+            sourceData = sourceLevel.Data[source_x, source_z, source_y]
+        convertedSourceBlocks, convertedSourceData = self.convertBlocksFromLevel(sourceLevel, sourceLevel.Blocks[source_x, source_z, source_y], sourceData)
 
 
-        blocks = self.Blocks[destx, destz, desty]
+        blocks = self.Blocks[dest_x, dest_z, dest_y]
 
         mask = slice(None, None)
 
@@ -469,7 +466,7 @@ class MCLevel(object):
 
         blocks[mask] = convertedSourceBlocks[mask]
         if hasattr(self, 'Data') and hasattr(sourceLevel, 'Data'):
-            data = self.Data[destx, destz, desty]
+            data = self.Data[dest_x, dest_z, dest_y]
             data[mask] = convertedSourceData[mask]
 
 
@@ -503,9 +500,6 @@ class MCLevel(object):
                 data[mask] = convertedSourceData[mask]
             
             yield i
-            
-            
-
 
     def adjustCopyParameters(self, sourceLevel, sourceBox, destinationPoint):
 
@@ -518,8 +512,7 @@ class MCLevel(object):
         (lx, ly, lz) = sourceBox.size
         log.debug(f"Asked to copy {ly * lz * lx} blocks \n\tfrom {sourceBox} in {sourceLevel}\n\tto {destinationPoint} in {self}")
 
-        #clip the source ranges to this level's edges.  move the destination point as needed.
-        #xxx abstract this
+        # clip the source ranges to this level's edges.  move the destination point as needed.
         if y < 0:
             sourceBox.origin[1] -= y
             sourceBox.size[1] += y
@@ -528,8 +521,8 @@ class MCLevel(object):
             sourceBox.size[1] -= y + sourceBox.size[1] - self.Height
             y = self.Height - sourceBox.size[1]
 
-        #for infinite levels, don't clip along those dimensions because the 
-        #infinite copy func will just skip missing chunks
+        # for infinite levels, don't clip along those dimensions because the 
+        # infinite copy func will just skip missing chunks
         if self.Width != 0:
             if x < 0:
                 sourceBox.origin[0] -= x
@@ -560,7 +553,6 @@ class MCLevel(object):
                sourceLevel.containsPoint(*[x - 1 for x in sourceBox.maximum])):
             raise ValueError("{0} cannot provide blocks between {1}".format(sourceLevel, sourceBox))
 
-
         sourceBox, destinationPoint = self.adjustCopyParameters(sourceLevel, sourceBox, destinationPoint)
         yield
         
@@ -568,7 +560,7 @@ class MCLevel(object):
             log.debug("Empty source box, aborting")
             return
 
-        log.info(f"Copying {sourceBox.volume} blocks from {sourceBox} to {destinationPoint}")
+        log.debug(f"Copying {sourceBox.volume} blocks from {sourceBox} to {destinationPoint}")
 
         if not sourceLevel.isInfinite:
             self.copyBlocksFromFiniteToFinite(sourceLevel, sourceBox, destinationPoint, blocksToCopy)
@@ -587,16 +579,16 @@ class MCLevel(object):
 
     # --- Player Methods ---
     def setPlayerPosition(self, pos, player="Player"):
-        pass;
+        pass
 
     def getPlayerPosition(self, player="Player"):
         return 8, self.Height * 0.75, 8
 
-    def getPlayerDimension(self, player="Player"): return 0;
-    def setPlayerDimension(self, d, player="Player"): return;
+    def getPlayerDimension(self, player="Player"): return 0
+    def setPlayerDimension(self, d, player="Player"): return
 
     def setPlayerSpawnPosition(self, pos, player=None):
-        pass;
+        pass
 
     def playerSpawnPosition(self, player=None):
         return self.getPlayerPosition()
@@ -607,15 +599,11 @@ class MCLevel(object):
     def getPlayerOrientation(self, player="Player"):
         return -45., 0.
 
-
     # --- Dummy Lighting Methods ---
     def generateLights(self, dirtyChunks=None):
-        pass;
+        pass
     def generateLightsIter(self, dirtyChunks=None):
         yield 0
-
-
-
 
 
 class EntityLevel(MCLevel):
@@ -649,13 +637,11 @@ class EntityLevel(MCLevel):
 
                 self.addTileEntity(eTag)
 
-        log.info(f"Copied {e} entities, {t} tile entities")
+        log.debug(f"Copied {e} entities, {t} tile entities")
 
     def copyEntitiesFromIter(self, sourceLevel, sourceBox, destinationPoint, entities=True):
-        #assume coords have already been adjusted by copyBlocks
-        #if not self.hasEntities or not sourceLevel.hasEntities: return;
+        # assume coords have already been adjusted by copyBlocks
         sourcePoint0 = sourceBox.origin
-        sourcePoint1 = sourceBox.maximum
 
         if sourceLevel.isInfinite:
             for i in self.copyEntitiesFromInfiniteIter(sourceLevel, sourceBox, destinationPoint, entities):
@@ -729,7 +715,7 @@ class EntityLevel(MCLevel):
 
     def removeTileEntitiesInBox(self, box):
 
-        if not hasattr(self, "TileEntities"): return;
+        if not hasattr(self, "TileEntities"): return
         new_entities = []
         for ent in self.TileEntities:
             if TileEntity.pos(ent) in box:
@@ -778,7 +764,7 @@ class EntityLevel(MCLevel):
 
     _fakeEntities = None
     def _getFakeChunkEntities(self, cx, cz):
-        """distribute entities into sublists based on fake chunk position
+        """distribute entities into sub lists based on fake chunk position
         _fakeEntities keys are (cx,cz) and values are (Entities, TileEntities)"""
         if self._fakeEntities is None:
             self._fakeEntities = defaultdict(lambda: ([], []))
@@ -830,7 +816,7 @@ class LightedChunk(ChunkBase):
         the chunk. Pass False for calcLighting if you know your changes will
         not change any lights."""
 
-        if not self.isLoaded(): return;
+        if not self.isLoaded(): return
 
         self.dirty = True
         self.needsLighting = calcLighting or self.needsLighting
@@ -841,7 +827,7 @@ class LightedChunk(ChunkBase):
     def genFastLights(self):
         self.SkyLight[:] = 0
         if self.world.dimNo in (-1, 1):
-            return #no light in nether or the end
+            return # no light in nether or the end
 
         blocks = self.Blocks
         la = materials.lightAbsorption

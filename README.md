@@ -21,27 +21,37 @@ To install zMCEdit-b173:
 
 Alternatively, you can install python and all dependencies, and run `python mcedit.py` to start the application
 
-As of this commit I have the build process working only for Linux.
+The build script is in python, you should be able to build the executable if you have python installed and can run from source.
 
-I eventually intend to attempt to make a build for Windows 10/11, this is a low priority for me.
-Currently I have not tested this port on Windows.
+My testing primarily has been on Linux, and this port was primarily built around being runnable on Linux without having to manage a python environment.
+
+I've done surface level testing on Windows 10, it seems to work just as well.
 
 I will not attempt to make a build for Mac, though it's python, in theory it should be straight forward, if you want to try.
-It's also worth noting that I have not tested any aspect of this port on Mac, there could be issues specific to Mac.
+In places with os specific handling, I have placed minimal implementations where Mac would go.
+It's worth noting that I have not tested any aspect of this port on Mac, there could be issues specific to Mac.
 I have no plans to support and or make fixes for Mac.
 
 
 # Building from source
 
 To build from source
-1. Clone this repo
-2. Run `./install.sh`
-3. This creates a virtual environment
-4. Then installs all python dependencies via pip
-5. Then builds an executable via pyinstaller
-6. The dist directory should contain the stand alone executable
+1. Ensure you have python3 installed
+    - This port was built with python 3.12.3 as if this commit
+    - More recent versions may or may not also work
+    - I had issues trying to use 3.14 on Windows
+2. Clone this repo
+3. Run `python3 install.py`
+4. This creates a virtual environment
+5. Then installs all python dependencies via pip
+6. Then builds the Cython nbt module
+7. Then builds an executable via pyinstaller
+8. The dist directory should contain the stand alone executable
 
-If you already have the virtual environment setup, the pip dependencies installed, and the Cython for the nbt module is already built, just run `./installing/build.sh`
+If any of these steps are already done, the single `install.py` script should skip over the unnecessary steps.
+
+The executable is built using pyinstaller, which means it will be very large relative to what this application does, as it includes effectively a python runtime.
+This is an intentional trade off so that the application can be stand alone and not require a python environment to run. 
 
 
 # Custom Filters
@@ -61,6 +71,7 @@ The Filter tool in the editor has additional options. Select the "Show File Cont
 1. Reload Filters: reload the filters directory. Run this when you've manually changed a filter to tell MC Edit to use the updated version
 2. Template: Prompts to save a stub py file in the filters directory. This filter shows example input options and the entry function for running a filter
 3. Guide: Opens a demo file with more in depth detail about how to implement a filter
+4. Visibility: Pops up a table for hiding filters that you don't want in the list
 
 
 # Removed Features

@@ -1,20 +1,12 @@
-#---------------------------------------------------------------------------
-#
-#   Albow - Root widget
-#
-#---------------------------------------------------------------------------
-
-
-
 import sys
 import pygame
 from pygame.locals import *
 from pygame.event import Event
+from pygame import mouse
 
-from glbackground import *
+from glbackground import Panel
 from . import widget
 from .widget import Widget
-from .controls import Label
 
 from datetime import datetime, timedelta
 from albow.dialogs import wrapped_label, ask
@@ -37,7 +29,7 @@ modifiers = dict(
     meta=False,
 )
 
-modkeys = {
+mod_keys = {
     K_LSHIFT: 'shift', K_RSHIFT: 'shift',
     K_LCTRL:  'ctrl', K_RCTRL:  'ctrl',
     K_LALT:   'alt', K_RALT:   'alt',
@@ -57,7 +49,7 @@ class Cancel(Exception):
 
 
 def set_modifier(key, value):
-    attr = modkeys.get(key)
+    attr = mod_keys.get(key)
     if attr:
         modifiers[attr] = value
 
@@ -82,8 +74,10 @@ class SaveAndExitException(Exception):
     pass
 
 class RootWidget(Widget):
-    #  surface   Pygame display surface
-    #  is_gl     True if OpenGL surface
+    """
+    surface   Pygame display surface
+    is_gl     True if OpenGL surface
+    """
 
     redraw_every_frame = False
     do_draw = False
@@ -192,7 +186,6 @@ class RootWidget(Widget):
 
                             if not mouse_widget.is_inside(modal_widget):
                                 mouse_widget = modal_widget
-                            #if event.button == 1:
                             clicked_widget = mouse_widget
                             last_mouse_event_handler = mouse_widget
                             last_mouse_event = event
@@ -284,14 +277,18 @@ class RootWidget(Widget):
         except Exception as e:
             log.error("Unexpected error")
 
-            ignore = "Ignore"
+            ignore = "Ignore Once"
+            always_ignore = "Always Ignore"
             save_close = "Save and Close"
             no_save = "Close Without Saving"
             open_logs = "Open Logs"
 
-            choice = None
+            if Settings.ignore_error_warnings.v:
+                choice = ignore
+            else:
+                choice = None
             while choice != ignore:
-                choice = ask(f"An unexpected error has occurred:\n\n{e}\n\nFor more detailed information, see logs at:\n{directories.LOG_FILE}\n", [ignore, save_close, no_save, open_logs], default=0, cancel=0)
+                choice = ask(f"An unexpected error has occurred:\n\n{e}\n\nFor more detailed information, see logs at:\n{directories.LOG_FILE}\n", [ignore, always_ignore, save_close, no_save, open_logs], default=0, cancel=0)
                 if choice == save_close:
                     raise SaveAndExitException()
                 elif choice == no_save:
@@ -299,6 +296,9 @@ class RootWidget(Widget):
                 elif choice == open_logs:
                     import mcplatform
                     mcplatform.platform_open(directories.LOG_FILE)
+                elif choice == always_ignore:
+                    choice = ignore
+                    Settings.ignore_error_warnings.set(True)
         finally:
             modal_widget.is_modal = was_modal
             top_widget = old_top_widget
@@ -377,9 +377,9 @@ class RootWidget(Widget):
             showTip(tip)
 
         else:
-            ttext = widget.tooltipText
-            if ttext is not None:
-                tip = TextTooltip(ttext)
+            tooltip_text = widget.tooltipText
+            if tooltip_text is not None:
+                tip = TextTooltip(tooltip_text)
                 showTip(tip)
 
     def update_tooltip(self, pos=None):
@@ -425,7 +425,6 @@ class RootWidget(Widget):
 
 #---------------------------------------------------------------------------
 
-from time import time
 from bisect import insort
 
 scheduled_calls = []

@@ -15,11 +15,17 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."""
 
 
+from OpenGL.GL import *
+from pygame.locals import *
 
-from mceutils import ChoiceButton
-from os.path import basename
+from glutils import gl
+
+import pygame
+
 import tempfile
-from .toolbasics import *
+from datetime import datetime
+from collections import deque
+
 from functools import reduce
 import numpy as np
 from pymclevel.material import materials, natural_block_mask
@@ -30,11 +36,31 @@ from pathlib import Path
 
 from pymclevel.box import BoundingBox
 from pymclevel.schematic import MCSchematic
+from pymclevel.infiniteworld import MCBetaLevel
+from pymclevel.faces import faceDirections
+from pymclevel.level import extractHeights, MCLevel, FakeChunk
+from pymclevel.mclevel import fromFile
+from pymclevel.mclevelbase import exhaust
+
+
+from editortools.toolbasics import BlockButton, Operation, ToolOptions, BlockPicker, EditorTool
+
+import mcplatform
+from mceutils import ChoiceButton, CheckBoxLabel, showProgress, IntInputRow, ValueDisplay, alertException, drawTerrainCuttingWire
+
+from albow.dialogs import alert
+from albow.controls import Button, CheckBox, Label
+from albow.layout import Row, Column
+from albow.root import Panel
+from albow.fields import IntField, FloatField
+
+from config import Settings
+
 
 class BrushMode(object):
-    def dirtyBoxForPointAndOptions(self, point):
+    def dirtyBoxForPointAndOptions(self, tool, point):
         # also used to position the preview reticle
-        size = _get_brush_size()
+        size = tool.brushSize
         origin = list(map(lambda x, s: x - (s >> 1), point, size))
         return BoundingBox(origin, size)
 
@@ -109,7 +135,7 @@ class Modes:
             checkData = (doomedBlock not in (8, 9, 10, 11))
             indiscriminate = BrushToolSettings.flood_indiscriminate.v
 
-            if doomedBlock == op.blockInfo.ID:
+            if doomedBlock == op.blockInfo.ID and doomedBlockData == op.blockInfo.blockData:
                 return
             if indiscriminate:
                 checkData = False
@@ -290,7 +316,7 @@ class Modes:
                 heightmap = extractHeights(blocktypeMask)
 
                 for x, z in np.ndindex(heightmap.shape):
-                    h = heightmap[x, z]
+                    h = int(heightmap[x, z])
                     if h >= box.height:
                         return
                     if depth > 0:
@@ -330,7 +356,7 @@ class Modes:
         def find_centered_point(self, point):
             return [p + c + lev for p, c, lev in zip(point, self._get_paste_offset(), self._level_offset)]
         
-        def dirtyBoxForPointAndOptions(self, point):
+        def dirtyBoxForPointAndOptions(self, tool, point):
             p = self._paste_level
             return BoundingBox(self.find_centered_point(point), [p.Width, p.Height, p.Length])
 
@@ -503,7 +529,7 @@ class Modes:
         
 
         def performAtPoint(self, op, point, dirtyBox):
-            level = self._paste_level;
+            level = self._paste_level
             point = self.find_centered_point(point)
 
             blocksToCopy = None
@@ -547,7 +573,7 @@ class BrushOperation(Operation):
 
         self.points = points
 
-        self.brushSize = _get_brush_size()
+        self.brushSize = tool.brushSize
         self.blockInfo = BrushToolSettings.fill_block.get()
 
         if max(self.brushSize) > BrushTool.maxBrushSize:
@@ -555,7 +581,7 @@ class BrushOperation(Operation):
         if max(self.brushSize) < 1:
             self.brushSize = (1, 1, 1)
 
-        boxes = [get_brush_mode().dirtyBoxForPointAndOptions(p) for p in points]
+        boxes = [get_brush_mode().dirtyBoxForPointAndOptions(tool, p) for p in points]
         self._dirtyBox = reduce(lambda a, b: a.union(b), boxes)
 
     undoSchematic = None
@@ -591,16 +617,16 @@ class BrushOperation(Operation):
         outputShape = (outputShape[0], outputShape[2], outputShape[1])
 
         shape = shape[0], shape[2], shape[1]
-        offset = array(offset) - array(box.origin)
+        offset = np.array(offset) - np.array(box.origin)
         offset = offset[[0, 2, 1]]
 
         indices = np.indices(outputShape, dtype=float)
-        half_shape = array([(i >> 1) - ((i & 1 == 0) and 0.5 or 0) for i in shape])
+        half_shape = np.array([(i >> 1) - ((i & 1 == 0) and 0.5 or 0) for i in shape])
 
         blockCenters = indices - half_shape[:, np.newaxis, np.newaxis, np.newaxis]
         blockCenters -= offset[:, np.newaxis, np.newaxis, np.newaxis]
 
-        shape = array(shape, dtype='float32')
+        shape = np.array(shape, dtype='float32')
 
         # Shapes that are then stretched based on the brush size
 
@@ -735,7 +761,7 @@ class BrushOperation(Operation):
 
     def performAtPoint(self, point):
         try:
-            dirtyBox = get_brush_mode().dirtyBoxForPointAndOptions(point)
+            dirtyBox = get_brush_mode().dirtyBoxForPointAndOptions(self.tool, point)
             return get_brush_mode().performAtPoint(self, point, dirtyBox)
         except Exception as e:
             # If an exception happens, get rid of the original dragged positions
@@ -872,15 +898,15 @@ class BrushToolOptions(ToolOptions):
         self.shrink_wrap()
         return
 
-from .clone import CloneTool
+from .clone import AbstractCloneTool
 
 
-class BrushTool(CloneTool):
+class BrushTool(AbstractCloneTool):
     tooltipText = "Brush\nRight-click for options"
     toolIconName = "brush"
 
-    def __init__(self, *args):
-        CloneTool.__init__(self, *args)
+    def __init__(self, editor):
+        super().__init__(None, editor)
         self.optionsPanel = BrushToolOptions()
         self.draggedPositions = []
 
@@ -899,8 +925,6 @@ class BrushTool(CloneTool):
 
     def all_tool_icons(self):
         return ["brush"]
-
-    panel = None
 
     def _setBrushSize(self, brushSize):
         if BrushToolSettings.update_offset.v:
@@ -945,7 +969,7 @@ class BrushTool(CloneTool):
     def loadLevel(self, level):
         self.level = level
         self.centerx, self.centery, self.centerz = -level.Width // 2, 0, -level.Length // 2
-        CloneTool.setupPreview(self)
+        AbstractCloneTool.setupPreview(self)
 
     @property
     def statusText(self):
@@ -959,7 +983,7 @@ class BrushTool(CloneTool):
 
     @property
     def worldTooltipText(self):
-        if (key.get_mods() & KMOD_ALT) and get_brush_mode().name != "Paste" and get_brush_mode().name != "Erode":
+        if (pygame.key.get_mods() & KMOD_ALT) and get_brush_mode().name != "Paste" and get_brush_mode().name != "Erode":
             try:
                 if self.editor.blockFaceUnderCursor is None:
                     return
@@ -1002,7 +1026,7 @@ class BrushTool(CloneTool):
 
     @alertException
     def mouseDown(self, evt, pos, direction):
-        if (key.get_mods() & KMOD_ALT) and get_brush_mode().name != "Paste":
+        if (pygame.key.get_mods() & KMOD_ALT) and get_brush_mode().name != "Paste":
             id = self.editor.level.blockAt(*pos)
             data = self.editor.level.blockDataAt(*pos)
             b = materials.blockWithID(id, data)
@@ -1035,7 +1059,7 @@ class BrushTool(CloneTool):
             self.draggedPositions = [point]
             return
 
-        if key.get_mods() & KMOD_SHIFT and len(self.draggedPositions):
+        if pygame.key.get_mods() & KMOD_SHIFT and len(self.draggedPositions):
             points = bresenham(self.draggedPositions[-1], point)
             self.draggedPositions.extend(points[1:])
         else:
@@ -1066,7 +1090,7 @@ class BrushTool(CloneTool):
 
     def rotate(self):
         if get_brush_mode().name == "Paste":
-            CloneTool.rotate(self)
+            AbstractCloneTool.rotate(self)
             return
         
         offs = self.reticleOffset
@@ -1078,7 +1102,7 @@ class BrushTool(CloneTool):
 
     def mirror(self):
         if get_brush_mode().name == "Paste":
-            CloneTool.mirror(self)
+            AbstractCloneTool.mirror(self)
             return
 
         offs = self.reticleOffset
@@ -1098,14 +1122,14 @@ class BrushTool(CloneTool):
 
     def flip(self):
         if get_brush_mode().name == "Paste":
-            CloneTool.flip(self)
+            AbstractCloneTool.flip(self)
             return
 
         self.decreaseBrushSize()
 
     def roll(self):
         if get_brush_mode().name == "Paste":
-            CloneTool.roll(self)
+            AbstractCloneTool.roll(self)
             return
 
         self.increaseBrushSize()
@@ -1156,7 +1180,7 @@ class BrushTool(CloneTool):
                 if (cx, cz) in self.chunkCache:
                     return self.chunkCache[cx, cz]
 
-                class FakeBrushChunk(pymclevel.level.FakeChunk):
+                class FakeBrushChunk(FakeChunk):
                     def compress(self):
                         del self.world.chunkCache[self.chunkPosition]
                     Entities = []
@@ -1183,7 +1207,7 @@ class BrushTool(CloneTool):
 
         self.level = FakeLevel()
 
-        CloneTool.setupPreview(self, alpha=BrushToolSettings.alpha.v)
+        AbstractCloneTool.setupPreview(self, alpha=BrushToolSettings.alpha.v)
 
     def resetToolDistance(self):
         mode = get_brush_mode()
@@ -1271,7 +1295,7 @@ class BrushTool(CloneTool):
     lastPosition = None
 
     def drawTerrainReticle(self):
-        if (key.get_mods() & KMOD_ALT) and get_brush_mode().name != "Paste":
+        if (pygame.key.get_mods() & KMOD_ALT) and get_brush_mode().name != "Paste":
             # eyedropper mode
             self.editor.drawWireCubeReticle(color=(0.2, 0.6, 0.9, 1.0))
         else:
@@ -1289,9 +1313,9 @@ class BrushTool(CloneTool):
                 self.setupPreview()
 
             brush_mode = get_brush_mode()
-            dirtyBox = brush_mode.dirtyBoxForPointAndOptions(reticlePoint)
+            dirtyBox = brush_mode.dirtyBoxForPointAndOptions(self, reticlePoint)
             self.drawTerrainPreview(dirtyBox.origin)
-            if key.get_mods() & KMOD_SHIFT and self.lastPosition and brush_mode.name != "Flood Fill":
+            if pygame.key.get_mods() & KMOD_SHIFT and self.lastPosition and brush_mode.name != "Flood Fill":
                 glColor4f(1.0, 1.0, 1.0, 0.7)
                 with gl.glBegin(GL_LINES):
                     glVertex3f(*[a + 0.5 for a in self.lastPosition])

@@ -2,7 +2,7 @@
 
 The Frustum object itself is only responsible for
 extracting the clipping planes from an OpenGL model-view
-matrix.  The bulk of the frustum-culling algorithm is
+matrix. The bulk of the frustum-culling algorithm is
 implemented in the bounding volume objects found in the
 OpenGLContext.scenegraph.boundingvolume module.
 
@@ -10,12 +10,10 @@ Based on code from:
     http://www.markmorley.com/opengl/frustumculling.html
 """
 
-
 import numpy as np
 from OpenGL import GL
-import log
 
-def viewingMatrix(projection=None, model=None):
+def viewingMatrix():
     """Calculate the total viewing matrix from given data
 
     projection -- the projection matrix, if not provided
@@ -29,29 +27,13 @@ def viewingMatrix(projection=None, model=None):
         Unless there is a valid projection and model-view
         matrix, the function will raise a RuntimeError
     """
-    if projection is None:
-        projection = GL.glGetDoublev(GL.GL_PROJECTION_MATRIX)
-    if model is None:
-        model = GL.glGetDoublev(GL.GL_MODELVIEW_MATRIX)
-    # hmm, this will likely fail on 64-bit platforms :(
-    if projection is None or model is None:
-        log.warn(f"A NULL matrix was returned from glGetDoublev: proj={projection} modelView={model}")
-        if projection:
-            return projection
-        if model:
-            return model
-        else:
-            return np.identity(4, 'd')
-    if np.allclose(projection, -1.79769313e+308):
-        log.warn(f"Attempt to retrieve projection matrix when uninitialised {projection}, model={model}")
-        return model
-    if np.allclose(model, -1.79769313e+308):
-        log.warn(f"Attempt to retrieve model-view matrix when uninitialised {model}, projection={projection}")
-        return projection
+    projection = GL.glGetDoublev(GL.GL_PROJECTION_MATRIX)
+    model = GL.glGetDoublev(GL.GL_MODELVIEW_MATRIX)
+
     return np.dot(model, projection)
 
 
-class Frustum (object):
+class Frustum(object):
     """Holder for frustum specification for intersection tests
 
     Note:
@@ -60,32 +42,10 @@ class Frustum (object):
         is to define 6 clipping planes from the OpenGL
         model-view matrices.
     """
-    def visible(self, points, radius):
-        """Determine whether this sphere is visible in frustum
 
-        frustum -- Frustum object holding the clipping planes
-            for the view
-        matrix -- a matrix which transforms the local
-            coordinates to the (world-space) coordinate
-            system in which the frustum is defined.
-
-        This version of the method uses a pure-python loop
-        to do the actual culling once the points are
-        multiplied by the matrix. (i.e. it does not use the
-        frustcullaccel C extension module)
-        """
-
-        distances = sum(self.planes[np.newaxis, :, :] * points[:, np.newaxis, :], -1)
-        return ~any(distances < -radius, -1)
-
-    def visible1(self, point, radius):
-        #return self.visible(array(point[np.newaxis, :]), radius)
-
+    def visible(self, point, radius):
         distance = sum(self.planes * point, -1)
-        vis = ~any(distance < -radius)
-        #assert vis == self.visible(array(point)[np.newaxis, :], radius)
-
-        return vis
+        return any(distance < -radius)
 
     @classmethod
     def fromViewingMatrix(cls, matrix=None, normalize=1):

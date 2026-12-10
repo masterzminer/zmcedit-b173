@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 """Copyright (c) 2010-2012 David Rio Vierra
 
 Permission to use, copy, modify, and/or distribute this software for any
@@ -12,57 +14,89 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."""
 
+import os
 
+from OpenGL.GL import *
+from pygame.locals import *
 
-from .toolbasics import *
+import pygame
+import numpy as np
+
+from glutils import gl
+
 from .select import SelectionOperation
 
 from pymclevel.box import BoundingBox
-from config import LastDir, Keys, CloneToolSettings
-import log
+from pymclevel.infiniteworld import MCBetaLevel
+from pymclevel.schematic import MCSchematic
+from pymclevel.mclevel import fromFile
+from pymclevel.material import materials
 
+from config import LastDir, Keys, CloneToolSettings, ImportToolSettings
+from config_classes import Setting
+import log
+import operator
+import mcplatform
+
+from renderer import PreviewRenderer
+from depths import DepthOffset
+
+from mceutils import setWindowCaption, showProgress, drawFace, alertException
+
+from editortools.toolbasics import EditorTool, NudgeButton, Operation, ToolOptions
+
+from albow.controls import Button, Label, CheckBox
+from albow.layout import Row, Column
+from albow.root import Panel
+from albow.widget import Widget
+from albow.fields import IntField, FloatField
+from albow.dialogs import alert
+
+
+class _CloneSettings:
+    copy_air: Setting
+    copy_water: Setting
+    chunk_align: Setting
+    repeat_count: Setting
+    scale_factor: Setting
+    offset: Setting
+    reset_input_on_use: Setting
 
 class CoordsInput(Widget):
     is_gl_container = True
 
-    def __init__(self):
+    def __init__(self, tool: AbstractCloneTool):
         Widget.__init__(self)
+        self.settings = tool.settings
 
         self.nudgeButton = NudgeButton()
         self.nudgeButton.nudge = self._nudge
 
-        self.xField = IntField(value=0)
-        self.yField = IntField(value=0)
-        self.zField = IntField(value=0)
+        self.resetButton = Button("Reset", tool._reset_clone_settings)
+
+        class OffsetRef:
+            def __init__(o_self, c):
+                o_self.c = c
+            def get(o_self):
+                return self.settings.offset.get()[o_self.c]
+            def set(o_self, v):
+                new = {**self.settings.offset.get()}
+                new[o_self.c] = v
+                self.settings.offset.set(new)
+
+        self.xField = IntField(ref=OffsetRef("x"))
+        self.yField = IntField(ref=OffsetRef("y"))
+        self.zField = IntField(ref=OffsetRef("z"))
 
         for field in (self.xField, self.yField, self.zField):
-            field.change_action = self._coordsChanged
             field.enter_passes = False
 
         offsetCol = Column((self.xField, self.yField, self.zField))
 
-        nudgeOffsetRow = Row((offsetCol, self.nudgeButton))
+        nudgeOffsetRow = Row((offsetCol, Column((self.nudgeButton, self.resetButton))))
 
         self.add(nudgeOffsetRow)
         self.shrink_wrap()
-
-    def getCoords(self):
-        return self.xField.value, self.yField.value, self.zField.value
-
-    def setCoords(self, coords):
-        x, y, z = coords
-        self.xField.text = str(x)
-        self.yField.text = str(y)
-        self.zField.text = str(z)
-
-    coords = property(getCoords, setCoords, None)
-
-    def _coordsChanged(self):
-        self.coordsChanged()
-
-    def coordsChanged(self):
-        # called when the inputs change.  override or replace
-        pass
 
     def _nudge(self, nudge):
         self.nudge(nudge)
@@ -73,13 +107,13 @@ class CoordsInput(Widget):
 
 
 class BlockCopyOperation(Operation):
-    def __init__(self, editor, sourceLevel, sourceBox, destLevel, destPoint, create_chunks=False):
+    def __init__(self, editor, sourceLevel, sourceBox, destLevel, destPoint, settings: _CloneSettings):
         self.editor = editor
         self.sourceLevel = sourceLevel
         self.sourceBox = sourceBox
         self.destLevel = destLevel
         self.destPoint = destPoint
-        self.create_chunks = create_chunks
+        self.settings: _CloneSettings = settings
         self.sourceBox, self.destPoint = self.destLevel.adjustCopyParameters(self.sourceLevel, self.sourceBox, self.destPoint)
 
     def dirtyBox(self):
@@ -92,25 +126,21 @@ class BlockCopyOperation(Operation):
         self.undoSchematic = self.extractUndoSchematicFrom(self.destLevel, BoundingBox(self.destPoint, self.sourceBox.size))
 
     def perform(self, recordUndo=True):
-        dirtyBox = self.dirtyBox()
-        sourceBox = self.sourceBox
-        destBox = BoundingBox(self.destPoint, sourceBox.size)
-
         if recordUndo:
             self.recordUndo()
 
         blocksToCopy = None
-        if not (CloneToolSettings.copy_air.v and CloneToolSettings.copy_water.v):
+        if not (self.settings.copy_air.v and self.settings.copy_water.v):
             blocksToCopy = list(range(256))
-            if not CloneToolSettings.copy_air.v:
+            if not self.settings.copy_air.v:
                 blocksToCopy.remove(0)
-            if not CloneToolSettings.copy_water.v:
+            if not self.settings.copy_water.v:
                 blocksToCopy.remove(8)
-            if not CloneToolSettings.copy_water.v:
+            if not self.settings.copy_water.v:
                 blocksToCopy.remove(9)
 
         with setWindowCaption("Copying - "):
-            i = self.destLevel.copyBlocksFromIter(self.sourceLevel, self.sourceBox, self.destPoint, blocksToCopy, create=self.create_chunks)
+            i = self.destLevel.copyBlocksFromIter(self.sourceLevel, self.sourceBox, self.destPoint, blocksToCopy, create=self.settings.create_chunks.v)
             showProgress("Copying {0:n} blocks...".format(self.sourceBox.volume), i)
 
     def undo(self):
@@ -126,17 +156,18 @@ class BlockCopyOperation(Operation):
         return self.undoSchematic.compressedSize()
 
 
-class CloneOperation (Operation):
-    def __init__(self, editor, sourceLevel, sourceBox, originSourceBox, destLevel, destPoint, repeatCount, create_chunks=False):
+class CloneOperation(Operation):
+    def __init__(self, tool, editor, sourceLevel, sourceBox, originSourceBox, destLevel, destPoint, settings: _CloneSettings):
+        self.settings = settings
         self.blockCopyOps = []
         dirtyBoxes = []
-        if repeatCount > 1:  # clone tool only
-            delta = list(map(operator.sub, destPoint, editor.toolbar.tools[0].selectionBox().origin))
+        if settings.repeat_count.v > 1:
+            delta = list(map(operator.sub, destPoint, tool.repeating_selection_origin()))
         else:
             delta = (0, 0, 0)
 
-        for i in range(repeatCount):
-            op = BlockCopyOperation(editor, sourceLevel, sourceBox, destLevel, destPoint, create_chunks=create_chunks)
+        for i in range(settings.repeat_count.v):
+            op = BlockCopyOperation(editor, sourceLevel, sourceBox, destLevel, destPoint, settings)
             dirty = op.dirtyBox()
 
             # bounds check - xxx move to BoundingBox
@@ -170,7 +201,7 @@ class CloneOperation (Operation):
 
             self._dirtyBox = enclosingBox(dirtyBoxes)
 
-            if repeatCount > 1 and self.selectOriginalAfterRepeat:
+            if settings.repeat_count.v > 1 and self.selectOriginalAfterRepeat:
                 dirtyBoxes.append(originSourceBox)
 
             dirty = enclosingBox(dirtyBoxes)
@@ -199,12 +230,13 @@ class CloneOperation (Operation):
 
 
 class CloneToolPanel(Panel):
-    useOffsetInput = True
 
     def transformEnable(self):
         return not isinstance(self.tool.level, MCBetaLevel)
 
     def __init__(self, tool):
+        settings = tool.settings
+
         Panel.__init__(self)
         self.tool = tool
 
@@ -225,21 +257,14 @@ class CloneToolPanel(Panel):
         ))
 
         alignRow = Row((
-            CheckBox(ref=AttrRef(self.tool, 'chunkAlign')), Label("Chunk Align")
+            CheckBox(ref=settings.chunk_align), Label("Chunk Align")
         ))
 
-        # headerLabel = Label("Clone Offset")
-        if self.useOffsetInput:
-            self.offsetInput = CoordsInput()
-            self.offsetInput.coordsChanged = tool.offsetChanged
-            self.offsetInput.nudgeButton.bg_color = tool.color
-            self.offsetInput.nudge = tool.nudge
-        else:
-            self.nudgeButton = NudgeButton()
-            self.nudgeButton.bg_color = tool.color
-            self.nudgeButton.nudge = tool.nudge
+        self.offsetInput = CoordsInput(tool)
+        self.offsetInput.nudgeButton.bg_color = tool.color
+        self.offsetInput.nudge = tool.nudge
 
-        repeatField = IntField(ref=AttrRef(tool, 'repeatCount'))
+        repeatField = IntField(ref=settings.repeat_count)
         repeatField.min = 1
         repeatField.max = 50
 
@@ -248,7 +273,7 @@ class CloneToolPanel(Panel):
         ))
         self.repeatField = repeatField
 
-        scaleField = FloatField(ref=AttrRef(tool, 'scaleFactor'))
+        scaleField = FloatField(ref=settings.scale_factor)
         scaleField.min = 0.125
         scaleField.max = 8
         dv = scaleField.decrease_value
@@ -275,7 +300,7 @@ class CloneToolPanel(Panel):
 
         self.scaleField = scaleField
 
-        self.copyAirCheckBox = CheckBox(ref=CloneToolSettings.copy_air)
+        self.copyAirCheckBox = CheckBox(ref=settings.copy_air)
         self.copyAirLabel = Label("Copy Air")
         self.copyAirLabel.mouse_down = self.copyAirCheckBox.mouse_down
         self.copyAirLabel.tooltipText = f"Shortcut: ALT-{Keys.tool_option_1}"
@@ -283,7 +308,7 @@ class CloneToolPanel(Panel):
 
         copyAirRow = Row((self.copyAirCheckBox, self.copyAirLabel))
 
-        self.copyWaterCheckBox = CheckBox(ref=CloneToolSettings.copy_water)
+        self.copyWaterCheckBox = CheckBox(ref=settings.copy_water)
         self.copyWaterLabel = Label("Copy Water")
         self.copyWaterLabel.mouse_down = self.copyWaterCheckBox.mouse_down
         self.copyWaterLabel.tooltipText = f"Shortcut: ALT-{Keys.tool_option_3}"
@@ -295,10 +320,7 @@ class CloneToolPanel(Panel):
         self.performButton.tooltipText = f"Shortcut: {Keys.confirm_construction.v.upper()}"
         self.performButton.action = tool.confirm
         self.performButton.enable = lambda: (tool.destPoint is not None)
-        if self.useOffsetInput:
-            col = Column((rotateRow, rollRow, flipRow, mirrorRow, alignRow, self.offsetInput, repeatRow, scaleRow, copyAirRow, copyWaterRow, self.performButton))
-        else:
-            col = Column((rotateRow, rollRow, flipRow, mirrorRow, alignRow, self.nudgeButton, copyAirRow, copyWaterRow, self.performButton))
+        col = Column((rotateRow, rollRow, flipRow, mirrorRow, alignRow, self.offsetInput, repeatRow, scaleRow, copyAirRow, copyWaterRow, self.performButton))
 
         self.add(col)
         self.anchor = "lwh"
@@ -307,15 +329,16 @@ class CloneToolPanel(Panel):
 
 
 class CloneToolOptions(ToolOptions):
-    def __init__(self, tool):
+    def __init__(self, tool, settings: _CloneSettings):
         Panel.__init__(self)
         self.tool = tool
 
-        auto_place_row = self.checkbox(CloneToolSettings.place_immediately, "Place Immediately", "When the clone tool is chosen, place the clone at the selection right away")
-        create_chunks_row = self.checkbox(CloneToolSettings.create_chunks, "Create Chunks", "When cloning into missing chunks, create new empty chunks")
-        select_after_row = self.checkbox(CloneToolSettings.select_tool_after, "Deselect After Clone", "After cloning, clear the current selection and move to the select tool")
+        auto_place_row = self.checkbox(settings.place_immediately, "Place Immediately", "When the tool is chosen, place the clone at the selection right away")
+        create_chunks_row = self.checkbox(settings.create_chunks, "Create Chunks", "When cloning into missing chunks, create new empty chunks")
+        select_after_row = self.checkbox(settings.select_tool_after, "Deselect After Clone", "After cloning, clear the current selection and move to the select tool")
+        reset_input_on_use_row = self.checkbox(settings.reset_input_on_use, "Reset On Select", "When selecting this tool, reset the main position and size panel settings")
 
-        col = Column((Label("Clone Options"), auto_place_row, create_chunks_row, select_after_row, Button("OK", action=self.dismiss)))
+        col = Column((Label(tool.options_name), auto_place_row, create_chunks_row, select_after_row, reset_input_on_use_row, Button("OK", action=self.dismiss)))
 
         self.add(col)
         self.shrink_wrap()
@@ -328,51 +351,46 @@ class CloneToolOptions(ToolOptions):
         return Row((box, lab))
 
 
-class CloneTool(EditorTool):
+class AbstractCloneTool(EditorTool):
     surfaceBuild = True
     toolIconName = "clone"
+    options_name = "Clone"
     tooltipText = "Clone\nRight-click for options"
     level = None
-    repeatCount = 1
-    _scaleFactor = 1.0
-    _chunkAlign = False
 
-    @property
-    def scaleFactor(self):
-        return self._scaleFactor
+    def align_dest_point_to_chunk(self):
+        if self.destPoint is None:
+            return
+        
+        x, y, z = self.destPoint
+        self.destPoint = (x >> 4) << 4, y, (z >> 4) << 4
 
-    @scaleFactor.setter
-    def scaleFactor(self, val):
-        self.rescaleLevel(val)
-        self._scaleFactor = val
-
-    @property
-    def chunkAlign(self):
-        return self._chunkAlign
-
-    @chunkAlign.setter
-    def chunkAlign(self, value):
-        self._chunkAlign = value
-        self.alignDestPoint()
-
-    def alignDestPoint(self):
-        if self.destPoint is not None:
-            x, y, z = self.destPoint
-            self.destPoint = (x >> 4) << 4, y, (z >> 4) << 4
-
-    panelClass = CloneToolPanel
     color = (0.3, 1.0, 0.3, 0.19)
 
-    def __init__(self, *args):
+    def __init__(self, settings, editor):
+        self.settings = settings
+
+        # Dumb hack, should split the CloneTool functionality into proper classes
+        # If settings isn't given, just don't setup the observers, but still use the clone settings
+        if self.settings is not None:
+            observer_name = f"{self.__class__}clone"
+            def chunk_align_change(v):
+                if v: self.align_dest_point_to_chunk()
+            self.settings.chunk_align.add_observer(chunk_align_change, observer_name)
+            self.settings.scale_factor.add_observer(lambda v: self.rescaleLevel(), observer_name)
+            self.settings.offset.add_observer(lambda v: self.setupPreview(), observer_name)
+        else:
+            self.settings = CloneToolSettings
+        
         self.rotation = 0
 
-        EditorTool.__init__(self, *args)
+        EditorTool.__init__(self, editor)
         self.previewRenderer = None
-        self.panel = None
-
-        self.optionsPanel = CloneToolOptions(self)
-
+        self.hidePanel()
         self.destPoint = None
+
+        self.optionsPanel = CloneToolOptions(self, self.settings)
+
 
     def all_tool_icons(self):
         return ["clone"]
@@ -395,11 +413,11 @@ class CloneTool(EditorTool):
                 return
             self.destPoint = self.selectionBox().origin
 
-        if self.chunkAlign:
+        if self.settings.chunk_align.v:
             x, y, z = nudge
             nudge = x << 4, y, z << 4
 
-        if key.get_mods() & KMOD_SHIFT:
+        if pygame.key.get_mods() & KMOD_SHIFT:
             nudge = self.quickNudge(nudge)
 
         self.destPoint = list(map(lambda a, b: a + b, self.destPoint, nudge))
@@ -411,20 +429,25 @@ class CloneTool(EditorTool):
             self.updateOffsets()
 
     def updateOffsets(self):
-        if self.panel and self.panel.useOffsetInput and self.destPoint is not None:
-            self.panel.offsetInput.setCoords(list(map(operator.sub, self.destPoint, self.selectionBox().origin)))
+        if self.panel and self.destPoint is not None:
+            origin = self.selectionBox().origin
+            self.settings.offset.set({
+                "x": self.destPoint[0] - origin[0],
+                "y": self.destPoint[1] - origin[1],
+                "z": self.destPoint[2] - origin[2],
+            })
 
     def offsetChanged(self):
+        if self.panel is None:
+            return
+        
+        box = self.selectionBox()
+        if box is None:
+            return
 
-        if self.panel:
-            if not self.panel.useOffsetInput:
-                return
-            box = self.selectionBox()
-            if box is None:
-                return
-
-            delta = self.panel.offsetInput.coords
-            self.destPoint = list(map(operator.add, box.origin, delta))
+        offset = self.settings.offset.v
+        delta = (offset["x"], offset["y"], offset["z"])
+        self.destPoint = list(map(operator.add, box.origin, delta))
 
     def toolEnabled(self):
         return not (self.selectionBox() is None)
@@ -432,9 +455,7 @@ class CloneTool(EditorTool):
     def cancel(self):
 
         self.discardPreviewer()
-        if self.panel:
-            self.panel.parent.remove(self.panel)
-            self.panel = None
+        self.hidePanel()
 
         self.destPoint = None
         self.level = None
@@ -451,12 +472,10 @@ class CloneTool(EditorTool):
         if box is None:
             self.editor.toolbar.selectTool(-1)
             return
-
+        
         self.rotation = 0
-        self.repeatCount = 1
-        self._scaleFactor = 1.0
 
-        if CloneToolSettings.place_immediately.v:
+        if self.settings.place_immediately.v:
             self.destPoint = list(box.origin)
         else:
             self.destPoint = None
@@ -464,15 +483,36 @@ class CloneTool(EditorTool):
         self.updateSchematic()
         self.cloneCameraDistance = max(self.cloneCameraDistance, self.safeToolDistance())
         self.showPanel()
+        self.offsetChanged()
+
+        if self.settings.reset_input_on_use.v:
+            self._reset_clone_settings()
+
+    def _reset_clone_settings(self):
+        self.settings.scale_factor.set(1)
+        self.settings.repeat_count.set(1)
+        self._reset_clone_offset()
+
+    def _reset_clone_offset(self):
+        self.settings.offset.set({"x": 0, "y": 0, "z": 0})
+
+        box = self.selectionBox()
+        if box != None:
+            self.destPoint = list(box.origin)
+        
+        if self.settings.chunk_align.v:
+            self.align_dest_point_to_chunk()
 
     cloneCameraDistance = 0
 
     @property
     def cameraDistance(self):
         return self.cloneCameraDistance
-
+    
     @alertException
-    def rescaleLevel(self, factor):
+    def rescaleLevel(self):
+        factor = self.settings.scale_factor.v
+
         if factor == 1:
             self.level = self.originalLevel
             self.setupPreview()
@@ -516,15 +556,14 @@ class CloneTool(EditorTool):
             box = self.selectionBox()
             self.level = self.editor.level.extractSchematic(box)
             self.originalLevel = self.level
-            self.rescaleLevel(self.scaleFactor)
+            self.rescaleLevel()
             self.setupPreview()
 
     def showPanel(self):
         if self.panel:
             self.panel.set_parent(None)
 
-        self.panel = self.panelClass(self)
-        # self.panel.performButton.enabled = False
+        self.panel = CloneToolPanel(self)
 
         self.panel.centery = self.editor.centery
         self.panel.left = self.editor.left
@@ -537,7 +576,7 @@ class CloneTool(EditorTool):
             self.previewRenderer.position = self.editor.renderer.position
             self.editor.addWorker(self.previewRenderer)
         else:
-            self.editor.toolbar.selectTool(-1)
+            self.editor.toolbar.selectTool(0)
 
     @property
     def canRotateLevel(self):
@@ -550,11 +589,6 @@ class CloneTool(EditorTool):
         else:
             return self.level.size
 
-    # ===========================================================================
-    # def getSelectionRanges(self):
-    #    return self.editor.selectionTool.selectionBox()
-    #
-    # ===========================================================================
     def getBlockAt(self):
         return None  # use level's blockAt
 
@@ -574,7 +608,7 @@ class CloneTool(EditorTool):
         else:
             x, y, z = list(map(lambda p, s: p - s // 2, pos, size))
 
-        if self.chunkAlign:
+        if self.settings.chunk_align.v:
             x = x & ~0xf
             z = z & ~0xf
 
@@ -623,7 +657,6 @@ class CloneTool(EditorTool):
         if self.destPoint != None:
             destPoint = self.destPoint
             if self.draggingFace is not None:
-                # debugDrawPoint()
                 destPoint = self.draggingOrigin()
 
             self.drawTerrainPreview(destPoint)
@@ -682,10 +715,9 @@ class CloneTool(EditorTool):
 
     def drawRepeatedCube(self, box, color):
         # draw several cubes according to the repeat count
-        # it's not really sensible to repeat a crane because the origin point is literally out of this world.
         delta = list(map(operator.sub, box.origin, self.selectionBox().origin))
 
-        for i in range(self.repeatCount):
+        for i in range(self.settings.repeat_count.v):
             self.editor.drawConstructionCube(box, color)
             box.origin = list(map(operator.add, box.origin, delta))
 
@@ -730,10 +762,10 @@ class CloneTool(EditorTool):
             self.previewRenderer.level = self.level
 
     def option1(self):
-        CloneToolSettings.copy_air.invert()
+        self.settings.copy_air.invert()
 
     def option2(self):
-        CloneToolSettings.copy_water.invert()
+        self.settings.copy_water.invert()
 
     draggingFace = None
     draggingStartPoint = None
@@ -746,7 +778,7 @@ class CloneTool(EditorTool):
         dragPos = list(map(int, list(map(np.floor, self.positionOnDraggingPlane()))))
         delta = list(map(lambda s, e: e - int(np.floor(s)), self.draggingStartPoint, dragPos))
 
-        if key.get_mods() & KMOD_SHIFT:
+        if pygame.key.get_mods() & KMOD_SHIFT:
             ad = list(map(abs, delta))
             mid_x = ad.index(max(ad))
             d = [0, 0, 0]
@@ -756,7 +788,7 @@ class CloneTool(EditorTool):
             delta = d
 
         p = list(map(lambda a, b: a + b, delta, self.destPoint))
-        if self.chunkAlign:
+        if self.settings.chunk_align.v:
             p = [i // 16 * 16 for i in p]
         return p
 
@@ -794,8 +826,13 @@ class CloneTool(EditorTool):
         else:
             self.destPoint = self.getReticleOrigin()
 
-            if self.panel and self.panel.useOffsetInput:
-                self.panel.offsetInput.setCoords(list(map(operator.sub, self.destPoint, box.origin)))
+            if self.panel and self.destPoint is not None:
+                self.settings.offset.set({
+                    "x": self.destPoint[0] - box.origin[0],
+                    "y": self.destPoint[1] - box.origin[1],
+                    "z": self.destPoint[2] - box.origin[2],
+                })
+
             log.trace("Destination: ", self.destPoint)
 
     @alertException
@@ -874,14 +911,14 @@ class CloneTool(EditorTool):
         destLevel = self.editor.level
         destVolume = BoundingBox(destPoint, sourceBox.size).volume
 
-        op = CloneOperation(editor=self.editor,
+        op = CloneOperation(tool=self,
+                            editor=self.editor,
                             sourceLevel=sourceLevel,
                             sourceBox=sourceBox,
                             originSourceBox=self.selectionBox(),
                             destLevel=destLevel,
                             destPoint=self.destPoint,
-                            repeatCount=self.repeatCount,
-                            create_chunks=CloneToolSettings.create_chunks.v
+                            settings=self.settings
         )
 
         with setWindowCaption("COPYING - "):
@@ -899,7 +936,7 @@ class CloneTool(EditorTool):
 
         self.editor.currentOperation = None
 
-        if CloneToolSettings.select_tool_after.v:
+        if self.settings.select_tool_after.v:
             self.destPoint = None
             self.level = None
             self.editor.toolbar.selectTool(0)
@@ -911,6 +948,9 @@ class CloneTool(EditorTool):
             self.updateSchematic()
             self.cloneCameraDistance = max(self.cloneCameraDistance, self.safeToolDistance())
 
+    def repeating_selection_origin(self):
+        return self.editor.toolbar.tools[0].selectionBox().origin
+
     def discardPreviewer(self):
         if self.previewRenderer is None:
             return
@@ -920,16 +960,19 @@ class CloneTool(EditorTool):
         self.previewRenderer = None
 
 
-class ConstructionToolPanel (CloneToolPanel):
-    useOffsetInput = False
+class CloneTool(AbstractCloneTool):
+    options_name = "Clone Options"
+
+    def __init__(self, editor):
+        super().__init__(CloneToolSettings, editor)
 
 
-class ConstructionTool(CloneTool):
+class ConstructionTool(AbstractCloneTool):
+    options_name = "Import/Paste Options"
+
     surfaceBuild = True
     toolIconName = "crane"
-    tooltipText = "Import"
-
-    panelClass = ConstructionToolPanel
+    tooltipText = "Import\nRight-click for options"
 
     def toolEnabled(self):
         return True
@@ -943,10 +986,12 @@ class ConstructionTool(CloneTool):
     def quickNudge(self, nudge):
         return [x * 8 for x in nudge]
 
-    def __init__(self, *args):
-        CloneTool.__init__(self, *args)
+    def __init__(self, editor):
+        super().__init__(ImportToolSettings, editor)
         self.level = None
-        self.optionsPanel = None
+        self.originalLevel = None
+
+        self.placed_pos = None
 
     def all_tool_icons(self):
         return ["crane"]
@@ -959,7 +1004,7 @@ class ConstructionTool(CloneTool):
         return f"Click and drag to reposition the item. Double-click to pick it up. Click Import or press {Keys.confirm_construction.v.upper()} to confirm."
 
     def showPanel(self):
-        CloneTool.showPanel(self)
+        AbstractCloneTool.showPanel(self)
         self.panel.performButton.text = "Import"
 
     def toolReselected(self):
@@ -991,9 +1036,13 @@ class ConstructionTool(CloneTool):
         return schematic
 
     def toolSelected(self):
+        if self.settings.reset_input_on_use.v:
+            self._reset_clone_settings()
+        
+        self._reset_clone_offset()
         self.editor.mouseLookOff()
 
-        mods = key.get_mods()
+        mods = pygame.key.get_mods()
         if mods & KMOD_ALT and mods & KMOD_SHIFT:
             self.loadLevel(self.createTestBoard())
             return
@@ -1030,37 +1079,50 @@ class ConstructionTool(CloneTool):
     def loadLevel(self, level):
         if level:
             self.level = level
-            self.repeatCount = 1
+            self.originalLevel = level
+            self.placed_pos = self.getReticleOrigin()
             self.destPoint = None
 
             self.editor.currentTool = self  # because save window triggers loseFocus, which triggers tool.cancel
 
             self.cloneCameraDistance = self.safeToolDistance()
 
-            self.chunkAlign = isinstance(self.level, MCBetaLevel) and all(b % 16 == 0 for b in self.level.bounds.size)
-
             self.setupPreview()
             self.originalLevelSize = (self.level.Width, self.level.Height, self.level.Length)
             self.showPanel()
+            self._reset_clone_offset()
             self.destPoint = None
+            self.rescaleLevel()
+            if self.settings.reset_input_on_use.v:
+                self._reset_clone_settings()
+
+            if not self.settings.place_immediately.v:
+                self.destPoint = None
+            self.setupPreview()
 
     def selectionSize(self):
         if not self.level:
             return None
-        return  self.originalLevelSize
+        return self.originalLevelSize
 
     def selectionBox(self):
         if not self.level:
             return None
-        return BoundingBox((0, 0, 0), self.selectionSize())
+        return BoundingBox(self.placed_pos, self.selectionSize())
 
     def sourceLevel(self):
         return self.level
 
     def mouseDown(self, evt, pos, direction):
-        # x,y,z = pos
+        self.placed_pos = self.getReticleOrigin()
+
         box = self.selectionBox()
         if not box:
             return
 
-        CloneTool.mouseDown(self, evt, pos, direction)
+        self._reset_clone_offset()
+        
+        AbstractCloneTool.mouseDown(self, evt, pos, direction)
+
+    def repeating_selection_origin(self):
+        return self.placed_pos
