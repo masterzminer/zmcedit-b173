@@ -44,7 +44,7 @@ from albow.widget import Widget
 from albow.fields import IntField, FloatField, TextField
 from albow.dialogs import alert, Dialog
 
-DEFAULT_FILTER_SEARCH_TEXT = "RandomBlocks_py"
+DEFAULT_FILTER_SEARCH_TEXT = "RandomBlocks"
 
 ALL_FILTER_DIRS = []
 
@@ -100,8 +100,11 @@ def reload_filter_modules():
             log.debug("Loading filter", p)
 
             # Build a unique module name based on the path, replacing non alphanumerics with underscores
+            # Only use the stem for stock filters, only using the constant part of the path
             path_name = str(p)
-            module_name = "_mcedit_filter_" + re.sub(r'\W+', '_', path_name)
+            is_stock_filter = str(filters_dir) == str(directories.STOCK_FILTERS)
+            module_name_from_path = f"_stock_filter_{p.stem}" if is_stock_filter else re.sub(r'\W+', '_', path_name)
+            module_name = "_mcedit_filter_" + module_name_from_path
 
             log.debug("Creating filter with module name:", module_name)
 
@@ -125,7 +128,7 @@ def reload_filter_modules():
             module._mcedit_name_display = module.displayName if hasattr(module, 'displayName') else (p.stem.capitalize())
 
             # Track if this is a stock filter or not
-            module._filter_stock_path = f"Stock Filter: {module._mcedit_name_display}" if str(filters_dir) == str(directories.STOCK_FILTERS) else None
+            module._filter_stock_path = f"Stock Filter: {module._mcedit_name_display}" if is_stock_filter else None
 
             # Track the module
             all_modules.append(module)
